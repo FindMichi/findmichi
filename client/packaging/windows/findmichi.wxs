@@ -25,9 +25,11 @@
       <Component Id="WintunComponent">
         <File Id="WintunDll" Source="$(Src)\wintun.dll" KeyPath="yes" />
       </Component>
-      <Component Id="LicenseComponent">
+      <Component Id="WintunLicenseComponent">
         <File Id="WintunLicense" Source="$(Src)\LICENSE-wintun.txt" KeyPath="yes" />
-        <File Id="ProjectLicense" Source="$(Src)\LICENSE.txt" />
+      </Component>
+      <Component Id="ProjectLicenseComponent">
+        <File Id="ProjectLicense" Source="$(Src)\LICENSE.txt" KeyPath="yes" />
       </Component>
     </ComponentGroup>
 
