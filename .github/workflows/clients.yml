@@ -79,7 +79,10 @@ jobs:
           dist\amd64\findmichi.exe status
           $s = dist\amd64\findmichi.exe status | Out-String
           if ($s -notmatch 'state:\s+connected') { Get-Content "$env:RUNNER_TEMP\srv.out" | Select-String -NotMatch 'setup' | Select-Object -Last 20; throw 'not connected' }
-          Get-NetIPAddress -InterfaceAlias findmichi -AddressFamily IPv4 | Format-Table IPAddress, PrefixLength
+          Get-NetAdapter | Format-Table Name, InterfaceDescription, Status, ifIndex
+          $ip = Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -like '10.88.*' }
+          if (-not $ip) { Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias, IPAddress; throw 'tunnel address not configured' }
+          $tif = $ip.InterfaceAlias; Write-Host "tunnel adapter: $tif"
           if (-not (Test-Connection 10.88.0.1 -Count 3 -Quiet)) { throw 'gateway ping through the tunnel failed' }
           $r = Resolve-DnsName -Name example.com -Server 10.88.0.1 -Type A -DnsOnly
           if (-not $r) { throw 'tunnel DNS failed' }
@@ -93,18 +96,18 @@ jobs:
           # full tunnel for a few seconds: routes, DNS and WFP filters are applied ...
           $before = (Get-NetRoute -AddressFamily IPv4 | Measure-Object).Count
           dist\amd64\findmichi.exe exit on; Start-Sleep 3
-          $split = Get-NetRoute -InterfaceAlias findmichi -DestinationPrefix 0.0.0.0/1 -ErrorAction SilentlyContinue
-          $dns = (Get-DnsClientServerAddress -InterfaceAlias findmichi -AddressFamily IPv4).ServerAddresses
+          $split = Get-NetRoute -InterfaceAlias $tif -DestinationPrefix 0.0.0.0/1 -ErrorAction SilentlyContinue
+          $dns = (Get-DnsClientServerAddress -InterfaceAlias $tif -AddressFamily IPv4).ServerAddresses
           $wfp = (netsh wfp show filters file=- 2>$null | Select-String -SimpleMatch 'WireGuard' | Measure-Object).Count
           # ... and removed again when the exit is turned off.
           dist\amd64\findmichi.exe exit off; Start-Sleep 3
-          $after = Get-NetRoute -InterfaceAlias findmichi -DestinationPrefix 0.0.0.0/1 -ErrorAction SilentlyContinue
+          $after = Get-NetRoute -InterfaceAlias $tif -DestinationPrefix 0.0.0.0/1 -ErrorAction SilentlyContinue
           Write-Host "split route on: $([bool]$split) dns: $dns filters: $wfp split route after off: $([bool]$after)"
           if (-not $split -or $after -or ($dns -notcontains '10.88.0.1')) { throw 'full-tunnel apply/restore failed' }
           Write-Host 'PASS full-tunnel apply / restore'
           dist\amd64\findmichi.exe service uninstall
           Start-Sleep 3
-          if (Get-NetAdapter -Name findmichi -ErrorAction SilentlyContinue) { throw 'adapter left behind' }
+          if (Get-NetAdapter -Name $tif -ErrorAction SilentlyContinue) { throw 'adapter left behind' }
           $routes = (Get-NetRoute -AddressFamily IPv4 | Measure-Object).Count
           Write-Host "routes before: $before after uninstall: $routes"
           Invoke-WebRequest -UseBasicParsing https://github.com -TimeoutSec 20 | Out-Null
