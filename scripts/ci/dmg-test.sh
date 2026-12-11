@@ -3,7 +3,7 @@
 # CI: mount the dmg, install the pkg, pair through the daemon, connect, full tunnel,
 # survive a daemon crash, uninstall with the shipped script, verify the machine is clean.
 # usage: dmg-test.sh <dmg> <server-url> <pairing-code>
-set -eu
+set -eux
 DMG=$1; SERVER=$2; CODE=$3
 B=/usr/local/bin/findmichi
 snap() { netstat -rn -f inet | grep -v utun | grep -vE '([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}' | awk '{print $1,$2,$4}' | sort; sudo pfctl -a com.apple/250.FindMichi -sr 2>/dev/null || true; scutil --dns | grep nameserver | sort -u; }

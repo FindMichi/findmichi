@@ -50,7 +50,7 @@
     <CustomAction Id="TeardownKeep" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
                   ExeCommand="&quot;[INSTALLFOLDER]findmichi.exe&quot; teardown" />
     <!-- uninstall: stop the tray, remove the service and adapter, restore routes, DNS and
-         firewall filters (cleanup --all), delete the device key and configuration -->
+         firewall filters (cleanup, all), delete the device key and configuration -->
     <CustomAction Id="TeardownPurge" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
                   ExeCommand="&quot;[INSTALLFOLDER]findmichi.exe&quot; teardown --purge" />
 

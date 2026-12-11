@@ -69,6 +69,7 @@ jobs:
           ls -l dist/pkg
           echo "VERSION=$V" >> "$GITHUB_ENV"
       - name: msi test (silent install, pair, connect, silent uninstall, verify cleanup)
+        timeout-minutes: 8
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -127,6 +128,7 @@ jobs:
           file dist/root/usr/local/bin/findmichi "$APP/Contents/MacOS/findmichi-tray"
           echo "VERSION=$V" >> "$GITHUB_ENV"
       - name: dmg test (mount, install, pair, connect, uninstall, verify cleanup)
+        timeout-minutes: 8
         run: |
           set -e
           D=$RUNNER_TEMP/fmdata; mkdir -p $D
