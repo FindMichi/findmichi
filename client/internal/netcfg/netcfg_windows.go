@@ -11,6 +11,8 @@ package netcfg
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -128,7 +130,9 @@ func (m *Manager) Apply(p Plan) error {
 		}
 		_ = m.save()
 		for _, r := range split(p.V6) {
-			_ = tun.AddRoute(r, netip.Addr{}, 0) // already present is fine
+			if err := tun.AddRoute(r, onLink(r), 0); err != nil && !errors.Is(err, windows.ERROR_OBJECT_ALREADY_EXISTS) {
+				return fmt.Errorf("route %s: %w", r, err)
+			}
 		}
 		var v4, v6 []netip.Addr
 		for _, d := range p.DNS {
@@ -145,7 +149,7 @@ func (m *Manager) Apply(p Plan) error {
 		m.exit = true
 	} else if m.exit {
 		for _, r := range split(true) {
-			_ = tun.DeleteRoute(r, netip.Addr{})
+			_ = tun.DeleteRoute(r, onLink(r))
 		}
 		_ = tun.FlushDNS(windows.AF_INET)
 		_ = tun.FlushDNS(windows.AF_INET6)
@@ -188,7 +192,7 @@ func (m *Manager) Restore(_ bool) error {
 	if m.luid != 0 {
 		tun := winipcfg.LUID(m.luid)
 		for _, r := range split(true) {
-			_ = tun.DeleteRoute(r, netip.Addr{})
+			_ = tun.DeleteRoute(r, onLink(r))
 		}
 		_ = tun.FlushDNS(windows.AF_INET)
 		_ = tun.FlushDNS(windows.AF_INET6)
@@ -196,4 +200,12 @@ func (m *Manager) Restore(_ bool) error {
 	m.clearHosts()
 	m.exit = false
 	return nil
+}
+
+// onLink is the unspecified next hop of the prefix's family (an on-link route).
+func onLink(p netip.Prefix) netip.Addr {
+	if p.Addr().Is4() {
+		return netip.IPv4Unspecified()
+	}
+	return netip.IPv6Unspecified()
 }
