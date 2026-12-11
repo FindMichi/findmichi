@@ -32,7 +32,11 @@ Restart-Service FindMichi; Start-Sleep 3
 $out = & $exe pair $Server $Code 2>&1 | Out-String
 Write-Host $out
 if ($out -notmatch 'service connects now') { Fail 'pairing through the service failed' }
-Start-Sleep 8
+# A new device routes everything through the server by default; the runner itself must keep
+# its own connection, so turn the exit off right away and on again only for the checks below.
+Start-Sleep 3
+& $exe exit off | Out-Null
+Start-Sleep 5
 if ((Status) -notmatch 'state:\s+connected') { Fail ("not connected: " + (Status)) }
 $ip = Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -like '10.88.*' }
 if (-not $ip) { Fail 'tunnel address missing' }

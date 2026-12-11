@@ -36,7 +36,11 @@ sudo launchctl bootout system/com.findmichi.client; sleep 1
 sudo launchctl bootstrap system $P; sleep 3
 sudo $B pair "$SERVER" "$CODE" | tee pair.txt
 grep -q 'service connects now' pair.txt
-sleep 8
+# a new device routes everything through the server by default; the runner must keep its
+# own connection, so turn the exit off right away
+sleep 3
+sudo $B exit off
+sleep 5
 sudo $B status | tee st.txt
 grep -q 'state:     connected' st.txt
 IF=$(ifconfig -l | tr ' ' '\n' | grep utun | while read -r i; do ifconfig "$i" | grep -q 'inet 10.88.' && echo "$i"; done)
@@ -51,7 +55,8 @@ sudo pfctl -a com.apple/250.FindMichi -sr | tee pf.txt; grep -q 'block return ou
 echo 'PASS full tunnel: routes, pf kill switch'
 
 # crash: launchd restarts the daemon, it reconnects, the kill switch never lets traffic out
-sudo pkill -9 -f "$B up"; sleep 8
+sudo pkill -9 -f "$B up"
+for _ in $(seq 1 40); do sleep 2; sudo $B status 2>/dev/null | grep -q 'state:     connected' && break; done
 sudo $B status | grep -q 'state:     connected'
 echo 'PASS daemon crash: restarted and reconnected'
 
