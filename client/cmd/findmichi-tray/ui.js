@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 const base=location.pathname.replace(/[^/]*$/,""), $=id=>document.getElementById(id);
 const root=document.documentElement, saved=localStorage.getItem('theme'); if(saved) root.dataset.theme=saved;
 $('theme').onclick=()=>{const n=(root.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'night':'day'))==='night'?'day':'night';root.dataset.theme=n;localStorage.setItem('theme',n)};

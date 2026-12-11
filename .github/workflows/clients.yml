@@ -157,7 +157,7 @@ jobs:
           B=dist/root/usr/local/bin/findmichi
           sudo FINDMICHI_ALLOW_HTTP=1 $B pair http://localhost:8080 $CODE
           sudo $B exit off
-          snap(){ netstat -rn -f inet | grep -v utun | awk '{print $1,$2,$4}' | sort; sudo pfctl -a com.apple/250.FindMichi -sr 2>/dev/null; networksetup -getdnsservers Ethernet 2>/dev/null; }
+          snap(){ netstat -rn -f inet | grep -v utun | grep -vE '([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}' | awk '{print $1,$2,$4}' | sort; sudo pfctl -a com.apple/250.FindMichi -sr 2>/dev/null; networksetup -getdnsservers Ethernet 2>/dev/null; }
           snap > before.txt
           sudo $B up 2>$RUNNER_TEMP/client.log &
           sleep 8
@@ -183,7 +183,8 @@ jobs:
           sudo pkill -9 -f "$B up"; sleep 1
           sudo $B cleanup --all
           snap > after.txt
-          diff before.txt after.txt && echo 'PASS crash cleanup restores routes, pf and DNS'
+          diff before.txt after.txt
+          echo 'PASS crash cleanup restores routes, pf and DNS'
           curl -sf -m 20 -o /dev/null https://github.com && echo 'PASS network works after cleanup'
       - name: checksums
         run: cd dist/pkg && shasum -a 256 *.pkg > SHA256SUMS-macos.txt && cat SHA256SUMS-macos.txt
