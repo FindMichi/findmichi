@@ -93,8 +93,8 @@ func up(stop <-chan struct{}) error {
 		return errors.New("config: bad server key")
 	}
 	ifname := c.Interface
-	if ifname == "" {
-		ifname = defaultIfName
+	if ifname == "" || (ifname == "fm0" && defaultIfName != "fm0") {
+		ifname = defaultIfName // configs paired before M4 carry the Linux name
 	}
 	// Resolve the server before anything is redirected into the tunnel.
 	md := &markedDialer{cache: map[string][]string{}}

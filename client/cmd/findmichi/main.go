@@ -240,7 +240,7 @@ func pair(args []string) error {
 		return errors.New("server returned an unexpected tunnel url")
 	}
 	c := Config{Server: u.String(), ServerKey: out.ServerKey, WSURL: out.WSURL, UDP: out.UDP, PrivateKey: base64.StdEncoding.EncodeToString(kp.Private),
-		Name: out.Name, IPv4: out.IPv4, IPv6: out.IPv6, Interface: "fm0", Transport: mode}
+		Name: out.Name, IPv4: out.IPv4, IPv6: out.IPv6, Interface: defaultIfName, Transport: mode}
 	if err := saveConfig(&c); err != nil {
 		return err
 	}

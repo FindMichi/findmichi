@@ -105,6 +105,8 @@ func serviceCmd(args []string) error {
 			return err
 		}
 		s, err := m.CreateService(serviceName, exe, mgr.Config{DisplayName: "FindMichi VPN", StartType: mgr.StartAutomatic,
+			// A service SID is needed to own the WFP filters (kill switch).
+			SidType:     windows.SERVICE_SID_TYPE_UNRESTRICTED,
 			Description: "FindMichi VPN client (tunnel, routes, DNS, kill switch)"}, "up")
 		if err != nil {
 			return err
