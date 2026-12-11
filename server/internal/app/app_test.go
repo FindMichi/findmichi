@@ -338,3 +338,21 @@ func TestClientIP(t *testing.T) {
 		t.Fatal("untrusted xff honoured")
 	}
 }
+
+func TestEgressPolicy(t *testing.T) {
+	c := &Config{BlockPrivate: true, BlockPorts: map[int]bool{25: true}}
+	e := NewEgress(c)
+	for _, s := range []string{"8.8.8.8", "93.184.215.14", "2606:4700:4700::1111", "1.1.1.1"} {
+		if !e.Allowed(net.ParseIP(s)) {
+			t.Errorf("public %s blocked", s)
+		}
+	}
+	for _, s := range []string{"169.254.169.254", "10.0.25.1", "172.17.0.1", "192.168.1.1", "127.0.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "::ffff:169.254.169.254", "100.64.0.1"} {
+		if e.Allowed(net.ParseIP(s)) {
+			t.Errorf("internal %s allowed", s)
+		}
+	}
+	if _, err := e.Dial(t.Context(), "tcp", "8.8.8.8:25"); err != ErrBlocked {
+		t.Error("blocked port allowed")
+	}
+}
