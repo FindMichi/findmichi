@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="FindMichi" Manufacturer="FindMichi" Version="$(Version)"
+           UpgradeCode="6f1c2a52-8d3e-4b57-9c0a-3f7e5b1d2a64" Scope="perMachine" Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of FindMichi is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="FindMichi" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <ComponentGroup Id="Product" Directory="INSTALLFOLDER">
+      <Component Id="CliComponent">
+        <File Id="CliExe" Source="$(Src)\findmichi.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="TrayComponent">
+        <File Id="TrayExe" Source="$(Src)\findmichi-tray.exe" KeyPath="yes" />
+        <!-- the tray starts when a user signs in -->
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="FindMichi"
+                       Type="string" Value="&quot;[INSTALLFOLDER]findmichi-tray.exe&quot;" />
+      </Component>
+      <!-- unmodified Wintun DLL, used only through its public API, with its licence -->
+      <Component Id="WintunComponent">
+        <File Id="WintunDll" Source="$(Src)\wintun.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="LicenseComponent">
+        <File Id="WintunLicense" Source="$(Src)\LICENSE-wintun.txt" KeyPath="yes" />
+        <File Id="ProjectLicense" Source="$(Src)\LICENSE.txt" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="StartMenuComponent" Directory="ProgramMenuFolder">
+      <Shortcut Id="StartMenuShortcut" Name="FindMichi" Description="FindMichi VPN"
+                Target="[INSTALLFOLDER]findmichi-tray.exe" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKLM" Key="Software\FindMichi" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="FindMichi" Level="1">
+      <ComponentGroupRef Id="Product" />
+      <ComponentRef Id="StartMenuComponent" />
+    </Feature>
+
+    <!-- The service is registered by the client itself (service SID, restart on failure).
+         It starts unpaired and waits for pairing from the tray window or the command line. -->
+    <CustomAction Id="ServiceInstall" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="&quot;[INSTALLFOLDER]findmichi.exe&quot; service install" />
+    <!-- upgrade: stop and unregister, keep the device key -->
+    <CustomAction Id="TeardownKeep" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[INSTALLFOLDER]findmichi.exe&quot; teardown" />
+    <!-- uninstall: stop the tray, remove the service and adapter, restore routes, DNS and
+         firewall filters (cleanup --all), delete the device key and configuration -->
+    <CustomAction Id="TeardownPurge" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[INSTALLFOLDER]findmichi.exe&quot; teardown --purge" />
+
+    <InstallExecuteSequence>
+      <Custom Action="TeardownKeep" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND UPGRADINGPRODUCTCODE" />
+      <Custom Action="TeardownPurge" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="ServiceInstall" After="InstallFiles" Condition="NOT REMOVE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

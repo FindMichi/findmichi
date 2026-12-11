@@ -91,11 +91,29 @@ func (u *ui) start() error {
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
+		case rest == "/api/pair" && r.Method == http.MethodPost:
+			if r.Header.Get("Origin") != u.base {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			var req struct {
+				Server string `json:"server"`
+				Code   string `json:"code"`
+			}
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req) != nil {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			if err := ctl.Pair(strings.TrimSpace(req.Server), strings.TrimSpace(req.Code)); err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
 		}
 	})
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	return nil
 }

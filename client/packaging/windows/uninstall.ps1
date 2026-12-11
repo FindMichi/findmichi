@@ -4,10 +4,9 @@
 param([switch]$Purge)
 $ErrorActionPreference = 'Continue'
 $dest = Join-Path $env:ProgramFiles 'FindMichi'
-Get-Process findmichi-tray -ErrorAction SilentlyContinue | Stop-Process -Force
-& (Join-Path $dest 'findmichi.exe') service uninstall
+$exe = Join-Path $dest 'findmichi.exe'
+if ($Purge) { & $exe teardown --purge } else { & $exe teardown }
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'FindMichi' -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
 Remove-Item -Recurse -Force $dest
-if ($Purge) { Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'FindMichi') }
 Write-Host 'FindMichi removed.'

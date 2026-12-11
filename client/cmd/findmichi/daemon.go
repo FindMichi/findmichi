@@ -2,9 +2,11 @@
 package main
 
 import (
+	"bufio"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -76,6 +78,12 @@ func (d *daemon) shutdown() {
 // up runs the tunnel until down (or stop is closed, used by the Windows service).
 func up(stop <-chan struct{}) error {
 	c, err := loadConfig()
+	if errors.Is(err, errNotPaired) {
+		c, err = waitPaired(stop)
+	}
+	if errors.Is(err, errStopped) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -184,6 +192,93 @@ func up(stop <-chan struct{}) error {
 	return nil
 }
 
+var errStopped = errors.New("stopped before pairing")
+
+// waitPaired keeps the service alive without a tunnel until the device is paired, either
+// through the control channel (tray, `findmichi pair`) or because the config appeared.
+func waitPaired(stop <-chan struct{}) (*Config, error) {
+	ln, err := listenControl()
+	if err != nil {
+		return nil, err
+	}
+	done := make(chan struct{})
+	var pmu sync.Mutex
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+				cmd := readCommand(c)
+				switch {
+				case cmd == "status":
+					_ = json.NewEncoder(c).Encode(map[string]any{"state": "unpaired"})
+				case strings.HasPrefix(cmd, "pair "):
+					f := strings.Fields(cmd)
+					if len(f) != 3 || !validPairArg(f[1]) || !validPairArg(f[2]) {
+						_ = json.NewEncoder(c).Encode(map[string]string{"error": "usage: pair <server-url> <code>"})
+						return
+					}
+					pmu.Lock()
+					defer pmu.Unlock()
+					cfg, err := doPair(f[1], f[2], "auto")
+					if err != nil {
+						_ = json.NewEncoder(c).Encode(map[string]string{"error": err.Error()})
+						return
+					}
+					_ = json.NewEncoder(c).Encode(map[string]string{"name": cfg.Name, "ipv4": cfg.IPv4})
+				case cmd == "down" && allowDown(c):
+					_, _ = c.Write([]byte("{}\n"))
+					select {
+					case <-done:
+					default:
+						close(done)
+					}
+				default:
+					_ = json.NewEncoder(c).Encode(map[string]string{"error": "not paired yet"})
+				}
+			}()
+		}
+	}()
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			if c, err := loadConfig(); err == nil {
+				_ = ln.Close()
+				removeControl()
+				time.Sleep(200 * time.Millisecond)
+				return c, nil
+			}
+		case <-sig:
+			_ = ln.Close()
+			removeControl()
+			return nil, errStopped
+		case <-stop:
+			_ = ln.Close()
+			removeControl()
+			return nil, errStopped
+		case <-done:
+			_ = ln.Close()
+			removeControl()
+			return nil, errStopped
+		}
+	}
+}
+
+// readCommand reads one short command line.
+func readCommand(c net.Conn) string {
+	line, _ := bufio.NewReaderSize(io.LimitReader(c, 600), 600).ReadString('\n')
+	return strings.TrimSpace(line)
+}
+
 func serveControl(ln net.Listener, d *daemon, nt *netState) {
 	for {
 		c, err := ln.Accept()
@@ -193,9 +288,7 @@ func serveControl(ln net.Listener, d *daemon, nt *netState) {
 		go func() {
 			defer c.Close()
 			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
-			line := make([]byte, 32)
-			n, _ := c.Read(line)
-			cmd := strings.TrimSpace(string(line[:n]))
+			cmd := readCommand(c)
 			switch cmd {
 			case "status":
 				st := engine.Status{State: "disconnected"}

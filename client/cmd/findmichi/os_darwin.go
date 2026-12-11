@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 const defaultIfName = "utun"
@@ -14,6 +15,7 @@ const checkPerms = true
 
 func defaultConfig() string { return "/Library/Application Support/FindMichi/config.json" }
 func defaultState() string  { return "/var/run/findmichi" }
+func dataDir() string       { return "/Library/Application Support/FindMichi" }
 func defaultSocket() string { return "/var/run/findmichi/findmichi.sock" }
 
 // controlGroup may use the control socket (menu-bar app, status) in addition to root.
@@ -43,6 +45,8 @@ func serviceCmd(args []string) error {
 		if err := os.WriteFile(plistPath, []byte(plist), 0o644); err != nil { // #nosec G306 -- launchd plists are world readable
 			return err
 		}
+		_ = exec.Command("launchctl", "bootout", "system/com.findmichi.client").Run() // reinstall / upgrade
+		time.Sleep(time.Second)
 		return exec.Command("launchctl", "bootstrap", "system", plistPath).Run()
 	case "uninstall":
 		_ = exec.Command("launchctl", "bootout", "system/com.findmichi.client").Run()
@@ -50,4 +54,8 @@ func serviceCmd(args []string) error {
 		return os.Remove(plistPath)
 	}
 	return errors.New("usage: findmichi service install|uninstall")
+}
+
+func killTray() {
+	_ = exec.Command("/usr/bin/pkill", "-x", "findmichi-tray").Run()
 }

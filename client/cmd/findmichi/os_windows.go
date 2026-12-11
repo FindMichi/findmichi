@@ -4,6 +4,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -27,6 +28,7 @@ func programData() string {
 
 func defaultConfig() string { return filepath.Join(programData(), "config.json") }
 func defaultState() string  { return filepath.Join(programData(), "state") }
+func dataDir() string       { return programData() }
 func defaultSocket() string { return `\\.\pipe\findmichi` }
 
 func markControl(string, string, syscall.RawConn) error { return nil }
@@ -100,6 +102,13 @@ func serviceCmd(args []string) error {
 	defer m.Disconnect()
 	switch args[0] {
 	case "install":
+		if s, err := m.OpenService(serviceName); err == nil { // already installed (repair, upgrade)
+			defer s.Close()
+			if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+				return err
+			}
+			return nil
+		}
 		exe, err := os.Executable()
 		if err != nil {
 			return err
@@ -125,4 +134,9 @@ func serviceCmd(args []string) error {
 		return s.Delete()
 	}
 	return errors.New("usage: findmichi service install|uninstall")
+}
+
+// killTray stops the tray app of every session so its files can be removed.
+func killTray() {
+	_ = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "taskkill.exe"), "/F", "/IM", "findmichi-tray.exe").Run() // #nosec G204 G702 -- fixed arguments, system directory
 }

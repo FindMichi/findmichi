@@ -49,6 +49,13 @@ func onReady() {
 			mKS.Disable()
 			return
 		}
+		if st.State == "unpaired" {
+			mStatus.SetTitle("Not paired – open FindMichi")
+			mConnect.Disable()
+			mExit.Disable()
+			mKS.Disable()
+			return
+		}
 		mConnect.Enable()
 		mExit.Enable()
 		mKS.Enable()

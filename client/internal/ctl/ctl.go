@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -44,6 +45,44 @@ func Do(cmd string) ([]byte, error) {
 	if !Allowed[cmd] {
 		return nil, errors.New("command not allowed")
 	}
+	return send(cmd)
+}
+
+// Pair asks the service to pair this device. The service accepts it only while it is
+// not paired yet and validates the server (https only) itself.
+func Pair(server, code string) error {
+	for _, v := range []string{server, code} {
+		if v == "" || len(v) > 200 {
+			return errors.New("server and code are required")
+		}
+		for _, r := range v {
+			if r <= ' ' || r == 0x7f {
+				return errors.New("spaces are not allowed in the server or the code")
+			}
+		}
+	}
+	b, err := send("pair " + server + " " + code)
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Error string `json:"error"`
+		Name  string `json:"name"`
+	}
+	if json.Unmarshal(b, &out) != nil || out.Name == "" {
+		if out.Error != "" {
+			return errors.New(out.Error)
+		}
+		return errors.New("this device is already paired; use findmichi pair as an administrator to change it")
+	}
+	return nil
+}
+
+func send(cmd string) ([]byte, error) {
+	return doSend(cmd)
+}
+
+func doSend(cmd string) ([]byte, error) {
 	c, err := dial(Path())
 	if err != nil {
 		return nil, errors.New("the FindMichi service is not running")
@@ -60,7 +99,7 @@ func Do(cmd string) ([]byte, error) {
 	var e struct {
 		Error string `json:"error"`
 	}
-	if json.Unmarshal(b, &e) == nil && e.Error != "" && cmd != "status" {
+	if json.Unmarshal(b, &e) == nil && e.Error != "" && cmd != "status" && !strings.HasPrefix(cmd, "pair ") {
 		return nil, errors.New(e.Error)
 	}
 	return b, nil

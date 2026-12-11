@@ -11,15 +11,23 @@ main{width:100%;max-width:420px;padding:48px 24px}h1{font-weight:500;font-size:2
 .state{font-size:24px;font-weight:400}.muted{color:var(--muted);font-size:13px}
 .row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}
 button{font:inherit;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:999px;padding:6px 16px;cursor:pointer}
+input{display:block;width:100%;font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0 0 10px}
 button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}#theme{border:0;padding:4px 8px;color:var(--muted)}
 </style></head><body><main>
 <h1>FindMichi <button id="theme" title="Day / night">◐</button></h1>
 <div class="card"><div class="state" id="state">…</div><div class="muted" id="detail"></div></div>
-<div class="card">
+<div class="card ctl">
 <div class="row"><span>Tunnel</span><button id="conn">…</button></div>
 <div class="row"><span>Internet exit</span><button id="exit">…</button></div>
 <div class="row"><span>Kill switch</span><button id="ks">…</button></div>
 </div>
+<form class="card" id="pairbox" hidden autocomplete="off">
+<div class="state" style="font-size:18px">Pair this device</div>
+<p class="muted">In your FindMichi panel open Native devices and create a pairing code.</p>
+<input id="srv" placeholder="https://vpn.example.org" inputmode="url" spellcheck="false" required>
+<input id="code" placeholder="Pairing code" spellcheck="false" required>
+<button class="on" id="pairbtn" type="submit">Pair</button>
+</form>
 <p class="muted" id="err"></p>
 </main>
 <script src="app.js"></script></body></html>

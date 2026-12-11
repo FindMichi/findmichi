@@ -36,3 +36,6 @@ func markControl(_, _ string, c syscall.RawConn) error {
 func serviceCmd([]string) error {
 	return errNoService
 }
+
+func dataDir() string { return "" }
+func killTray()       {}

@@ -12,6 +12,8 @@
 | V7.1 | Logging | Service logs state changes, never keys or pairing codes. |
 | V1.14 | Fail closed | Kill switch applied before the first packet; macOS pf rules survive a crash; Windows WFP filters are tied to the service (restarted by the service manager). |
 | V14.1 | Build | Reproducible flags (`-trimpath`), gosec, vet, unit tests and real connect tests in CI on windows-latest and macos-latest. |
+| V4.1 / V13 | Pairing from the tray | The service accepts `pair` over the local channel only while the device is unpaired (a paired device must be re-paired by an administrator on the command line); server must be `https://` origin, arguments are validated (no whitespace or control characters, bounded length), one pairing at a time, the server's answer is checked (key, address, tunnel URL host) before anything is stored. The tray page needs the random token, the exact Host and a same-origin `Origin` for the pairing POST. |
+| V10 / V14.2 | Installers | MSI built with a pinned WiX release; the service and the full teardown (`teardown --purge` = stop tray, remove service and adapter, `cleanup --all`, delete key) are run by the installer with SYSTEM rights from the installed binary; the macOS uninstall script is root-owned and re-executes itself with `sudo`. CI installs and uninstalls both packages and checks nothing is left behind. |
 
 Known gaps: packages are unsigned (SmartScreen / Gatekeeper warnings); Windows
 kill switch does not persist across a service crash; LAN is blocked by the
