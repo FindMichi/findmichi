@@ -50,9 +50,9 @@ chrome.webRequest.onErrorOccurred.addListener(forget, { urls: ["<all_urls>"] });
 
 function basic(c: Cfg): string { return "Basic " + btoa(c.username + ":" + c.password); }
 
-async function deviceStatus(): Promise<"active" | "invalid" | "unknown"> {
+async function deviceStatus(): Promise<"none" | "active" | "invalid" | "unknown"> {
   const s = await state();
-  if (!s.cfg || !s.server) return "invalid";
+  if (!s.cfg || !s.server) return "none";
   try {
     const r = await fetch(s.server + "/api/v1/device", { headers: { Authorization: basic(s.cfg) }, cache: "no-store", credentials: "omit" });
     if (r.status === 401) return "invalid";
