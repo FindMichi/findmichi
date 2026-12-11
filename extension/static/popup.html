@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"><title>FindMichi</title></head>
+<body>
+<header><img src="icons/icon32.png" alt="" width="24" height="24"><span>FindMichi</span><button id="theme" class="ghost" title="Day / night">◐</button></header>
+<section id="pairView" hidden>
+  <label>Server address<input id="server" type="url" placeholder="https://vpn.example.org" maxlength="200"></label>
+  <label>Pairing code<input id="code" autocomplete="off" maxlength="23" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
+  <button id="pair">Pair</button>
+  <p id="perr" class="error" role="alert"></p>
+</section>
+<section id="mainView" hidden>
+  <div class="status"><span id="dot" class="dot"></span><span id="state"></span></div>
+  <button id="toggle"></button>
+  <dl><dt>Device</dt><dd id="device"></dd><dt>Server</dt><dd id="srv"></dd><dt>Check</dt><dd id="check">—</dd></dl>
+  <p id="merr" class="error" role="alert"></p>
+  <div class="row"><button id="verify" class="ghost">Check connection</button><button id="unpair" class="ghost danger">Unpair</button></div>
+</section>
+<script src="popup.js" type="module"></script>
+</body></html>

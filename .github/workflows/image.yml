@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+name: image
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build local image for artifact scan
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: findmichi-server:scan
+          build-args: VERSION=${{ github.sha }}
+      - name: Banned strings in image filesystem and extension zip
+        run: |
+          mkdir -p /tmp/img && cid=$(docker create findmichi-server:scan)
+          docker export "$cid" | tar -x -C /tmp/img
+          scripts/banned-strings.sh /tmp/img
+          docker run --rm -e FM_PUBLIC_URL=https://vpn.example.org -e FM_DATA_DIR=/tmp/d --entrypoint /app/findmichi-server findmichi-server:scan version
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push (amd64 + arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: VERSION=${{ github.sha }}
+          tags: |
+            ghcr.io/findmichi/findmichi-server:${{ github.ref_type == 'tag' && github.ref_name || 'edge' }}
+            ghcr.io/findmichi/findmichi-server:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=AGPL-3.0-only

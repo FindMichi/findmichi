@@ -11,5 +11,5 @@ updates:
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: docker
-    directory: /server
+    directory: /
     schedule: { interval: weekly }

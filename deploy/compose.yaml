@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# Standalone: Traefik terminates TLS (Let's Encrypt) for the panel and the browser proxy.
+# Copy .env.example to .env, fill it in, then: docker compose up -d
+services:
+  traefik:
+    image: traefik:v3.3
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=https
+      - --entrypoints.https.address=:443
+      - --certificatesresolvers.le.acme.httpchallenge=true
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --certificatesresolvers.le.acme.storage=/acme/acme.json
+      - --certificatesresolvers.le.acme.email=${FM_ACME_EMAIL:-}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - acme:/acme
+    security_opt: [no-new-privileges:true]
+  findmichi:
+    image: ghcr.io/findmichi/findmichi-server:${FM_IMAGE_TAG:-edge}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - FM_PUBLIC_URL=https://${FM_PANEL_HOST}
+      - FM_PROXY_PROTOCOL=false
+      - FM_TRUSTED_PROXIES=172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
+    volumes:
+      - findmichi-data:/data
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 1
+    mem_limit: 256m
+    pids_limit: 256
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.findmichi.rule=Host(`${FM_PANEL_HOST}`)
+      - traefik.http.routers.findmichi.entrypoints=https
+      - traefik.http.routers.findmichi.tls.certresolver=le
+      - traefik.http.services.findmichi.loadbalancer.server.port=8080
+      - traefik.tcp.routers.findmichi-px.rule=HostSNI(`${FM_PROXY_PUBLIC_HOST}`)
+      - traefik.tcp.routers.findmichi-px.entrypoints=https
+      - traefik.tcp.routers.findmichi-px.tls.certresolver=le
+      - traefik.tcp.routers.findmichi-px.service=findmichi-px
+      - traefik.tcp.services.findmichi-px.loadbalancer.server.port=3128
+volumes:
+  findmichi-data:
+  acme:

@@ -1,0 +1,97 @@
+{{define "head"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FindMichi</title><link rel="stylesheet" href="/static/zen.css"><link rel="icon" href="/static/mark.png">
+<script src="/static/theme.js"></script></head><body>
+<header class="top"><a class="brand" href="/"><img src="/static/mark.png" alt="" width="28" height="28"> FindMichi</a>
+{{if .Admin}}<nav><a href="/devices">Devices</a><a href="/pairing">Pairing</a><a href="/bans">Bans</a><a href="/settings">Settings</a><a href="/audit">Audit</a><a href="/download">Download</a></nav>{{end}}
+<span class="spacer"></span><button type="button" id="theme" class="ghost" title="Day / night">◐</button>
+{{if .Admin}}<form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Sign out</button></form>{{end}}
+</header><main>{{end}}
+{{define "foot"}}</main><footer>FindMichi · self-hosted · no telemetry</footer></body></html>{{end}}
+{{define "err"}}{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}{{end}}
+
+{{define "message"}}{{template "head" .}}<section class="card narrow"><h1>{{.Title}}</h1><p>{{.Text}}</p><p><a href="/">Back</a></p></section>{{template "foot" .}}{{end}}
+
+{{define "setup"}}{{template "head" .}}<section class="card narrow"><h1>Welcome</h1>
+<p class="muted">Step 1 of 4 · Enter the one-time setup token from the server log (or the <code>setup.token</code> file in the data directory).</p>
+{{template "err" .}}<form method="post" action="/setup"><input type="hidden" name="csrf" value="{{.PreCSRF}}"><input type="hidden" name="fp" id="fp">
+<label>Setup token<input name="token" required autocomplete="off" maxlength="200"></label><button>Continue</button></form></section>
+<script src="/static/fp.js"></script>{{template "foot" .}}{{end}}
+
+{{define "setup_account"}}{{template "head" .}}<section class="card narrow"><h1>Administrator</h1>
+<p class="muted">Step 2 of 4 · Choose a username and a long password (12+ characters; a passphrase is best).</p>
+{{template "err" .}}<form method="post" action="/setup/account"><input type="hidden" name="csrf" value="{{.PreCSRF}}">
+<label>Username<input name="username" required minlength="3" maxlength="32" autocomplete="username"></label>
+<label>Password<input type="password" name="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+<label>Repeat password<input type="password" name="password2" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+<button>Continue</button></form></section>{{template "foot" .}}{{end}}
+
+{{define "setup_totp"}}{{template "head" .}}<section class="card narrow"><h1>Two-factor authentication</h1>
+<p class="muted">Step 3 of 4 · Scan with an authenticator app, then enter the 6-digit code.</p>
+<img class="qr" src="/setup/totp.png" alt="TOTP QR code" width="220" height="220"><p class="mono small">{{.Secret}}</p>
+{{template "err" .}}<form method="post" action="/setup/totp"><input type="hidden" name="csrf" value="{{.PreCSRF}}">
+<label>Code<input name="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label><button>Verify</button></form></section>{{template "foot" .}}{{end}}
+
+{{define "recovery"}}{{template "head" .}}<section class="card narrow"><h1>Recovery codes</h1>
+<p>Store these codes somewhere safe. Each works once instead of a 2FA code. They are shown only now.</p>
+<ul class="codes">{{range .Codes}}<li class="mono">{{.}}</li>{{end}}</ul><p><a class="button" href="{{.Next}}">I saved them</a></p></section>{{template "foot" .}}{{end}}
+
+{{define "welcome"}}{{template "head" .}}<section class="card"><h1>Almost done</h1><p class="muted">Step 4 of 4 · Review your instance.</p>
+<h2>Public addresses</h2><ul><li>Panel: <code>{{.PublicURL}}</code></li><li>Browser proxy: <code>{{.ProxyHost}}:{{.ProxyPort}}</code> (HTTPS, must have a valid certificate)</li></ul>
+<p class="muted">The proxy host needs its own DNS record pointing to this server (DNS only, not proxied by a CDN).</p>
+<h2>Network</h2><ul><li>Virtual network (native clients, later releases): <code>{{.CIDR}}</code></li><li>Internet exit for new devices: <strong>{{if .ExitDefault}}allowed{{else}}not allowed{{end}}</strong> (change in Settings)</li></ul>
+<h2>Ban ladder</h2>{{template "steps" .Steps}}
+<p><a class="button" href="/pairing">Create the first pairing code</a> <a href="/download">Download page</a></p></section>{{template "foot" .}}{{end}}
+
+{{define "steps"}}<table><tr><th>Wrong attempts</th><th>Ban</th></tr>{{range $i, $s := .}}<tr><td>{{$s.Fails}}{{if eq (len $) (inc $i)}}+{{end}}</td><td>{{dur $s.Ban}}</td></tr>{{end}}</table>{{end}}
+
+{{define "login"}}{{template "head" .}}<section class="card narrow"><h1>Sign in</h1>{{template "err" .}}
+<form method="post" action="/login"><input type="hidden" name="csrf" value="{{.PreCSRF}}"><input type="hidden" name="fp" id="fp">
+<label>Username<input name="username" required maxlength="32" autocomplete="username"></label>
+<label>Password<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label><button>Continue</button></form></section>
+<script src="/static/fp.js"></script>{{template "foot" .}}{{end}}
+
+{{define "login2fa"}}{{template "head" .}}<section class="card narrow"><h1>Verification</h1>{{template "err" .}}
+<form method="post" action="/login/2fa"><input type="hidden" name="csrf" value="{{.PreCSRF}}"><input type="hidden" name="fp" id="fp">
+<label>Authenticator code or recovery code<input name="code" required maxlength="16" autocomplete="one-time-code"></label><button>Sign in</button></form></section>
+<script src="/static/fp.js"></script>{{template "foot" .}}{{end}}
+
+{{define "devices"}}{{template "head" .}}<section class="card"><h1>Devices</h1>
+{{if .Devices}}<table><tr><th>Name</th><th>Type</th><th>Last seen</th><th>Traffic ↑/↓</th><th>Internet exit</th><th></th></tr>
+{{range .Devices}}<tr><td>{{.Name}}</td><td>{{.Kind}}</td><td>{{ts .Seen}}</td><td>{{mb .Up}} / {{mb .Down}}</td>
+<td><form method="post" action="/devices/{{.ID}}/exit" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="allow" value="{{if .Exit}}0{{else}}1{{end}}"><button class="ghost">{{if .Exit}}Allowed · block{{else}}Blocked · allow{{end}}</button></form></td>
+<td><form method="post" action="/devices/{{.ID}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Revoke</button></form></td></tr>{{end}}</table>
+{{else}}<p class="muted">No devices yet. <a href="/pairing">Create a pairing code</a>.</p>{{end}}</section>{{template "foot" .}}{{end}}
+
+{{define "pairing"}}{{template "head" .}}<section class="card"><h1>Pairing</h1>
+{{if .NewCode}}<div class="notice"><p>New code (valid {{.NewTTL}} min, single use, shown once):</p><p class="code mono">{{.NewCode}}</p><p class="muted">Server address: <code>{{.PublicURL}}</code></p></div>{{end}}
+<form method="post" action="/pairing" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Device name<input name="label" maxlength="48" placeholder="Laptop"></label><label>Valid for (minutes)<input name="ttl" type="number" min="5" max="1440" value="15"></label><button>Create code</button></form>
+<h2>Open codes</h2>{{if .Codes}}<table><tr><th>Name</th><th>Created</th><th>Expires</th><th></th></tr>{{range .Codes}}<tr><td>{{.Label}}</td><td>{{ts .Created}}</td><td>{{ts .Expires}}</td>
+<td><form method="post" action="/pairing/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost">Delete</button></form></td></tr>{{end}}</table>{{else}}<p class="muted">None.</p>{{end}}</section>{{template "foot" .}}{{end}}
+
+{{define "bans"}}{{template "head" .}}<section class="card"><h1>Bans</h1>{{template "steps" .Steps}}
+<p class="muted">Keys: IP (IPv6 per /64), install ID, fingerprint. A success resets the counter; counters decay after 30 days.</p>
+{{if .Bans}}<table><tr><th>Scope</th><th>Key</th><th>Wrong attempts</th><th>Last failure</th><th>Banned until</th><th></th></tr>
+{{range .Bans}}<tr><td>{{.Scope}}</td><td class="mono small">{{.Kind}}: {{.Key}}</td><td>{{.Fails}}</td><td>{{tm .LastFail}}</td><td>{{if .Active}}<strong>{{tm .Until}}</strong>{{else}}—{{end}}</td>
+<td><form method="post" action="/bans/clear" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="ghost">Clear</button></form></td></tr>{{end}}</table>
+<form method="post" action="/bans/clear"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="all" value="1"><button class="danger">Clear all</button></form>
+{{else}}<p class="muted">No strikes recorded.</p>{{end}}</section>{{template "foot" .}}{{end}}
+
+{{define "settings"}}{{template "head" .}}<section class="card"><h1>Settings</h1>{{template "err" .}}{{if .Saved}}<p class="ok">Saved.</p>{{end}}
+<form method="post" action="/settings"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label class="check"><input type="checkbox" name="exit_default" value="1" {{if .ExitDefault}}checked{{end}}> Allow internet exit for newly paired devices</label>
+<p class="muted">Private, loopback, link-local, metadata and Docker ranges are {{if .BlockPrivate}}blocked{{else}}NOT blocked{{end}} on the exit (FM_EXIT_BLOCK_PRIVATE). Virtual network: <code>{{.CIDR}}</code>.</p>
+<h2>Ban ladder</h2><table><tr><th>Wrong attempts</th><th>Ban (seconds)</th></tr>{{range $i, $s := .Steps}}<tr><td><input name="fails{{$i}}" type="number" min="1" max="1000" value="{{$s.Fails}}"></td><td><input name="ban{{$i}}" type="number" min="1" value="{{secs $s.Ban}}"></td></tr>{{end}}</table>
+<p class="muted">The last row applies to every further failure.</p><button>Save</button></form></section>{{template "foot" .}}{{end}}
+
+{{define "audit"}}{{template "head" .}}<section class="card"><h1>Audit log</h1><table><tr><th>Time</th><th>Actor</th><th>IP</th><th>Event</th><th>Detail</th></tr>
+{{range .Entries}}<tr><td>{{ts .TS}}</td><td>{{.Actor}}</td><td>{{.IP}}</td><td>{{.Event}}</td><td class="small">{{.Detail}}</td></tr>{{end}}</table></section>{{template "foot" .}}{{end}}
+
+{{define "download"}}{{template "head" .}}<section class="card"><h1>Download</h1>
+<h2>Browser extension (Chrome)</h2>
+{{if .ZipOK}}<p>This package is preconfigured for <code>{{.PublicURL}}</code>. You still need a pairing code from the administrator.</p>
+<p><a class="button" href="/download/findmichi-extension.zip">Download extension (.zip)</a></p><p class="muted small">SHA-256: <span class="mono">{{.ZipSHA}}</span></p>
+<ol><li>Unzip the file.</li><li>Open <code>chrome://extensions</code> and enable Developer mode.</li><li>Click “Load unpacked” and select the folder.</li><li>Open the extension, enter the pairing code and connect.</li></ol>
+{{else}}<p class="muted">The extension bundle is not included in this build.</p>{{end}}
+<h2>Desktop clients</h2><p class="muted">Windows, macOS and Linux clients are coming in a later release.</p></section>{{template "foot" .}}{{end}}
