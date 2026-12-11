@@ -96,6 +96,13 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/pair", a.apiPair)
 	m.HandleFunc("GET /api/v1/device", a.apiDevice)
 	m.HandleFunc("POST /api/v1/device/unpair", a.apiUnpair)
+	m.Handle("GET /api/v1/tunnel", a.TunnelHandler())
+	m.HandleFunc("GET /native", a.admin(a.nativePage))
+	m.HandleFunc("GET /acl", a.admin(a.aclPage))
+	m.HandleFunc("POST /acl", a.admin(a.aclCreate))
+	m.HandleFunc("POST /acl/{id}/delete", a.admin(a.aclDelete))
+	m.HandleFunc("POST /acl/member", a.admin(a.aclMember))
+	m.HandleFunc("POST /native/{id}/revoke", a.admin(a.nativeRevoke))
 	return a.secure(m)
 }
 

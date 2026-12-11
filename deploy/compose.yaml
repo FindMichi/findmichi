@@ -22,11 +22,14 @@ services:
     security_opt: [no-new-privileges:true]
   findmichi:
     image: ghcr.io/findmichi/findmichi-server:${FM_IMAGE_TAG:-edge}
+    # Native tunnel UDP port (optional; clients fall back to wss on 443 without it).
+    ports: ["9443:9443/udp"]
     restart: unless-stopped
     env_file: .env
     environment:
       - FM_PUBLIC_URL=https://${FM_PANEL_HOST}
       - FM_PROXY_PROTOCOL=false
+      - FM_UDP_PUBLIC=${FM_UDP_PUBLIC:-}
       - FM_TRUSTED_PROXIES=172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
     volumes:
       - findmichi-data:/data

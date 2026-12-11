@@ -9,7 +9,8 @@ RUN npm run build && npm test
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 ARG TARGETOS TARGETARCH VERSION=dev
-WORKDIR /src
+WORKDIR /src/server
+COPY proto/ /src/proto/
 COPY server/go.mod server/go.sum ./
 RUN go mod download
 COPY server/ ./
@@ -23,6 +24,6 @@ COPY --from=build --chown=65532:65532 /out/data /data
 USER 65532:65532
 ENV FM_DATA_DIR=/data
 VOLUME ["/data"]
-EXPOSE 8080 3128
+EXPOSE 8080 3128 9443/udp
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/app/findmichi-server", "healthcheck"]
 ENTRYPOINT ["/app/findmichi-server"]

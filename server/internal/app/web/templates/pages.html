@@ -3,7 +3,7 @@
 <title>FindMichi</title><link rel="stylesheet" href="/static/zen.css"><link rel="icon" href="/static/mark.png">
 <script src="/static/theme.js"></script></head><body>
 <header class="top"><a class="brand" href="/"><img src="/static/mark.png" alt="" width="28" height="28"> FindMichi</a>
-{{if .Admin}}<nav><a href="/devices">Devices</a><a href="/pairing">Pairing</a><a href="/bans">Bans</a><a href="/settings">Settings</a><a href="/audit">Audit</a><a href="/download">Download</a></nav>{{end}}
+{{if .Admin}}<nav><a href="/devices">Devices</a><a href="/native">Native</a><a href="/acl">ACL</a><a href="/pairing">Pairing</a><a href="/bans">Bans</a><a href="/settings">Settings</a><a href="/audit">Audit</a><a href="/download">Download</a></nav>{{end}}
 <span class="spacer"></span><button type="button" id="theme" class="ghost" title="Day / night">◐</button>
 {{if .Admin}}<form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="ghost">Sign out</button></form>{{end}}
 </header><main>{{end}}
@@ -88,10 +88,24 @@
 {{define "audit"}}{{template "head" .}}<section class="card"><h1>Audit log</h1><table><tr><th>Time</th><th>Actor</th><th>IP</th><th>Event</th><th>Detail</th></tr>
 {{range .Entries}}<tr><td>{{ts .TS}}</td><td>{{.Actor}}</td><td>{{.IP}}</td><td>{{.Event}}</td><td class="small">{{.Detail}}</td></tr>{{end}}</table></section>{{template "foot" .}}{{end}}
 
+{{define "native"}}{{template "head" .}}<section class="card"><h1>Native devices</h1>
+<p class="muted">Virtual network <code>{{.CIDR}}</code> · <code>{{.ULA}}</code>. Server key <span class="mono small">{{.ServerKey}}</span></p>
+{{if .Native}}<table><tr><th>Name</th><th>Address</th><th>Connected from</th><th>Paired</th><th></th></tr>
+{{range .Native}}<tr><td>{{.Name}}</td><td class="mono small">{{.IPv4}}<br>{{.IPv6}}</td><td>{{if .Online}}{{.Online}}{{else}}<span class="muted">offline</span>{{end}}</td><td>{{ts .Created}}</td>
+<td><form method="post" action="/native/{{.ID}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Revoke</button></form></td></tr>{{end}}</table>
+{{else}}<p class="muted">No native devices. Create a pairing code and run <code>findmichi pair</code> on the device.</p>{{end}}</section>{{template "foot" .}}{{end}}
+
+{{define "acl"}}{{template "head" .}}<section class="card"><h1>Access groups</h1>
+<p class="muted">Devices can only see and reach devices that share at least one group. New devices join <code>default</code>.</p>{{if .Err}}<p class="error">Invalid input. Group names use a–z, 0–9, - and _ (max 32).</p>{{end}}
+<form method="post" action="/acl" class="row"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>New group<input name="name" maxlength="32" pattern="[a-z0-9_-]+"></label><button>Create</button></form>
+{{if .Groups}}<table><tr><th>Device</th>{{range .Groups}}<th>{{.Name}}<form method="post" action="/acl/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="ghost small">×</button></form></th>{{end}}</tr>
+{{range $d := .Native}}<tr><td>{{$d.Name}}<br><span class="mono small">{{$d.IPv4}}</span></td>{{range $g := $.Groups}}<td><form method="post" action="/acl/member" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{$d.ID}}"><input type="hidden" name="group" value="{{$g.ID}}">
+{{if index $d.Groups $g.ID}}<input type="hidden" name="on" value="0"><button>Member · remove</button>{{else}}<input type="hidden" name="on" value="1"><button class="ghost">Add</button>{{end}}</form></td>{{end}}</tr>{{end}}</table>{{else}}<p class="muted">No groups yet.</p>{{end}}</section>{{template "foot" .}}{{end}}
+
 {{define "download"}}{{template "head" .}}<section class="card"><h1>Download</h1>
 <h2>Browser extension (Chrome)</h2>
 {{if .ZipOK}}<p>This package is preconfigured for <code>{{.PublicURL}}</code>. You still need a pairing code from the administrator.</p>
 <p><a class="button" href="/download/findmichi-extension.zip">Download extension (.zip)</a></p><p class="muted small">SHA-256: <span class="mono">{{.ZipSHA}}</span></p>
 <ol><li>Unzip the file.</li><li>Open <code>chrome://extensions</code> and enable Developer mode.</li><li>Click “Load unpacked” and select the folder.</li><li>Open the extension, enter the pairing code and connect.</li></ol>
 {{else}}<p class="muted">The extension bundle is not included in this build.</p>{{end}}
-<h2>Desktop clients</h2><p class="muted">Windows, macOS and Linux clients are coming in a later release.</p></section>{{template "foot" .}}{{end}}
+<h2>Linux client</h2><p>Build <code>findmichi</code> from the <code>client/</code> directory, then run <code>sudo findmichi pair {{.PublicURL}} CODE</code> and <code>sudo systemctl enable --now findmichi</code>.</p><h2>Windows and macOS</h2><p class="muted">Coming in a later release.</p></section>{{template "foot" .}}{{end}}

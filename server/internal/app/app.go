@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/findmichi/findmichi/server/internal/ladder"
@@ -19,22 +20,26 @@ import (
 	"golang.org/x/crypto/hkdf"
 
 	"github.com/findmichi/findmichi/server/internal/auth"
+	"github.com/findmichi/findmichi/server/internal/tunnel"
 )
 
 // App holds shared state.
 type App struct {
-	cfg      *Config
-	db       *sql.DB
-	reg      *Registry
-	ladder   *ladder.Ladder
-	egress   *Egress
-	log      *slog.Logger
-	boxKey   []byte
-	csrfKey  []byte
-	recKey   []byte
-	authLim  *limiter
-	proxyLim *limiter
-	Now      func() time.Time
+	cfg       *Config
+	db        *sql.DB
+	reg       *Registry
+	ladder    *ladder.Ladder
+	egress    *Egress
+	log       *slog.Logger
+	boxKey    []byte
+	csrfKey   []byte
+	recKey    []byte
+	authLim   *limiter
+	proxyLim  *limiter
+	Now       func() time.Time
+	hub       *tunnel.Hub
+	pairMu    sync.Mutex
+	tunnelPub []byte
 }
 
 // New builds the app and loads active devices.
@@ -44,7 +49,10 @@ func New(cfg *Config, db *sql.DB, log *slog.Logger) (*App, error) {
 	a.boxKey, a.csrfKey, a.recKey = derive(cfg.SecretKey, "box"), derive(cfg.SecretKey, "csrf"), derive(cfg.SecretKey, "recovery")
 	a.ladder = &ladder.Ladder{DB: db, Steps: a.steps, Now: func() time.Time { return a.Now() }}
 	a.egress = NewEgress(cfg, cfg.PublicURL.Hostname(), cfg.ProxyHost)
-	rows, err := db.Query(`SELECT id,name,username,secret_hash,exit_allowed FROM devices WHERE status='active'`)
+	if err := a.setupTunnel(); err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(`SELECT id,name,username,secret_hash,exit_allowed FROM devices WHERE status='active' AND kind='browser'`)
 	if err != nil {
 		return nil, err
 	}

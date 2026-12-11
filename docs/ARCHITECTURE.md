@@ -28,6 +28,15 @@
 | Storage | One SQLite file in `FM_DATA_DIR` (mode 0600). TOTP secrets encrypted with XChaCha20-Poly1305 using a key derived (HKDF-SHA256) from `FM_SECRET_KEY`. |
 | Extension | Chrome MV3, TypeScript. Generic store build has an empty server field; the panel's download page serves a per-instance zip whose `config.json` holds only the public panel URL. |
 
+## Native tunnel (M2)
+
+- `proto/`: protocol library (handshake, sessions, frames), see `PROTOCOL.md`.
+- `server/internal/tunnel`: hub with UDP listener and WebSocket endpoint `/api/v1/tunnel`,
+  relay with ACL and anti-spoofing checks.
+- Panel pages `/native` (devices, addresses, connection state) and `/acl` (groups).
+- `client/`: Linux CLI `findmichi pair|up|down|status|peers` and a systemd unit
+  (`client/packaging/findmichi.service`).
+
 ## Hostnames
 
 An instance needs two DNS names pointing at the server, both **DNS only** (not proxied by a CDN):

@@ -20,8 +20,9 @@ import (
 
 // Scopes.
 const (
-	ScopePair  = "pair"
-	ScopePanel = "panel" // panel login, 2FA step and setup token
+	ScopePair   = "pair"
+	ScopePanel  = "panel"  // panel login, 2FA step and setup token
+	ScopeTunnel = "tunnel" // native handshakes from keys that are not enrolled
 
 	KindIP      = "ip"
 	KindInstall = "install"

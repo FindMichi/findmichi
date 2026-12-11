@@ -150,6 +150,33 @@ func serve() int {
 	stop := make(chan struct{})
 	go a.Maintenance(stop)
 	go func() {
+		t := time.NewTicker(10 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				a.Hub().Sweep()
+			}
+		}
+	}()
+	if cfg.UDPListen != "off" {
+		ua, err := net.ResolveUDPAddr("udp", cfg.UDPListen)
+		if err != nil {
+			log.Error("udp listen", "err", err)
+			return 1
+		}
+		uc, err := net.ListenUDP("udp", ua)
+		if err != nil {
+			log.Error("udp listen", "err", err)
+			return 1
+		}
+		defer uc.Close()
+		go func() { _ = a.Hub().ServeUDP(uc) }()
+		log.Info("tunnel udp listening", "addr", cfg.UDPListen)
+	}
+	go func() {
 		if err := px.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Error("proxy", "err", err)
 		}

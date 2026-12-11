@@ -1,0 +1,31 @@
+[Unit]
+Description=FindMichi VPN client
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/findmichi up
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=findmichi
+RuntimeDirectoryMode=0750
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/findmichi
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+DeviceAllow=/dev/net/tun rw
+
+[Install]
+WantedBy=multi-user.target

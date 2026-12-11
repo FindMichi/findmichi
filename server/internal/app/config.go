@@ -38,6 +38,8 @@ type Config struct {
 	MaxDevices    int
 	RetentionDays int
 	LogLevel      string
+	UDPListen     string
+	UDPPublic     string
 }
 
 func env(k, def string) string {
@@ -140,6 +142,20 @@ func LoadConfig() (*Config, error) {
 		return nil, errors.New("FM_LOG_RETENTION_DAYS invalid")
 	}
 	c.LogLevel = env("FM_LOG_LEVEL", "info")
+	c.UDPListen = env("FM_UDP_LISTEN", ":9443")
+	if c.UDPListen != "off" {
+		if _, _, err := net.SplitHostPort(c.UDPListen); err != nil {
+			return nil, errors.New("FM_UDP_LISTEN must be host:port or off")
+		}
+	}
+	c.UDPPublic = env("FM_UDP_PUBLIC", "")
+	if c.UDPPublic != "" {
+		h, p, err := net.SplitHostPort(c.UDPPublic)
+		n, err2 := strconv.Atoi(p)
+		if err != nil || err2 != nil || h == "" || n < 1 || n > 65535 {
+			return nil, errors.New("FM_UDP_PUBLIC must be host:port (the UDP address clients can reach)")
+		}
+	}
 	return c, nil
 }
 

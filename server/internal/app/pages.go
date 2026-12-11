@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +54,7 @@ type devRow struct {
 }
 
 func (a *App) devices(w http.ResponseWriter, _ *http.Request, s *session) {
-	rows, err := a.db.Query(`SELECT id,name,kind,status,exit_allowed,created,last_seen,bytes_up,bytes_down FROM devices WHERE status='active' ORDER BY id`)
+	rows, err := a.db.Query(`SELECT id,name,kind,status,exit_allowed,created,last_seen,bytes_up,bytes_down FROM devices WHERE status='active' AND kind='browser' ORDER BY id`)
 	var list []devRow
 	if err == nil {
 		for rows.Next() {
@@ -73,6 +75,7 @@ func (a *App) deviceRevoke(w http.ResponseWriter, r *http.Request, s *session) {
 	if ok {
 		if _, err := a.db.Exec(`UPDATE devices SET status='revoked' WHERE id=?`, id); err == nil {
 			a.reg.revoke(id)
+			_ = a.reloadTunnel()
 			a.audit(s.username, a.ip(r), "device_revoked", "id="+strconv.FormatInt(id, 10))
 		}
 	}
@@ -304,6 +307,8 @@ type pairReq struct {
 	Client    string `json:"client"`
 	InstallID string `json:"install_id"`
 	FP        string `json:"fp"`
+	Kind      string `json:"kind"`
+	PublicKey string `json:"public_key"`
 }
 
 func (a *App) apiPair(w http.ResponseWriter, r *http.Request) {
@@ -322,9 +327,37 @@ func (a *App) apiPair(w http.ResponseWriter, r *http.Request) {
 	if !a.guard(w, r, ladder.ScopePair, keys, true) {
 		return
 	}
+	var pub []byte
+	switch req.Kind {
+	case "", "browser":
+		req.Kind = "browser"
+	case "native":
+		var ok bool
+		if pub, ok = parsePub(req.PublicKey); !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid public key"})
+			return
+		}
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
 	code := auth.NormalizeCode(req.Code)
+	a.pairMu.Lock() // serialises address allocation and the device limit check
+	defer a.pairMu.Unlock()
 	now := a.Now()
 	exit := a.exitDefault() // read before the transaction: the pool has a single connection
+	var v4, v6 netip.Addr
+	var grp int64
+	if req.Kind == "native" {
+		var err error
+		if grp, err = a.defaultGroup(); err == nil {
+			v4, v6, err = a.allocIP()
+		}
+		if err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "no free virtual address"})
+			return
+		}
+	}
 	tx, err := a.db.Begin()
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "internal error"})
@@ -358,20 +391,37 @@ func (a *App) apiPair(w http.ResponseWriter, r *http.Request) {
 	if len(keys) > 1 && keys[1].Kind == ladder.KindInstall {
 		iid = keys[1].Value
 	}
-	res, err := tx.Exec(`INSERT INTO devices(name,kind,username,secret_hash,install_id,exit_allowed,status,created) VALUES(?,?,?,?,?,?,?,?)`,
-		label, "browser", user, auth.HashToken(secret), iid, exit, "active", now.Unix())
+	pk, s4, s6 := "", "", ""
+	if req.Kind == "native" {
+		pk, s4, s6 = base64.StdEncoding.EncodeToString(pub), v4.String(), v6.String()
+	}
+	res, err := tx.Exec(`INSERT INTO devices(name,kind,username,secret_hash,install_id,exit_allowed,status,created,pubkey,ipv4,ipv6) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		label, req.Kind, user, auth.HashToken(secret), iid, exit, "active", now.Unix(), pk, s4, s6)
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": "internal error"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "device could not be enrolled"})
 		return
 	}
 	did, _ := res.LastInsertId()
+	if req.Kind == "native" {
+		if _, err := tx.Exec(`INSERT INTO device_groups(device_id,group_id) VALUES(?,?)`, did, grp); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "internal error"})
+			return
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		writeJSON(w, 500, map[string]string{"error": "internal error"})
 		return
 	}
-	a.reg.put(did, label, user, auth.HashToken(secret), exit)
 	_ = a.ladder.Success(ladder.ScopePair, keys)
-	a.audit("-", a.ip(r), "device_paired", "id="+strconv.FormatInt(did, 10)+" client="+cleanLabel(req.Client))
+	a.audit("-", a.ip(r), "device_paired", "id="+strconv.FormatInt(did, 10)+" kind="+req.Kind+" client="+cleanLabel(req.Client))
+	if req.Kind == "native" {
+		_ = a.reloadTunnel()
+		out := a.tunnelInfo()
+		out["device_name"], out["ipv4"], out["ipv6"] = label, s4, s6
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	a.reg.put(did, label, user, auth.HashToken(secret), exit)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"device_name": label, "username": user, "password": secret,
 		"proxy":  map[string]any{"scheme": "https", "host": a.proxyHost(), "port": a.cfg.ProxyPort},

@@ -1,3 +1,17 @@
-# client (Apache-2.0)
+# findmichi (Linux client, Apache-2.0)
 
-Native clients (daemon, CLI, tray) for Windows, macOS and Linux. Arrive in milestones M2-M4.
+```sh
+go build -o findmichi ./cmd/findmichi
+sudo install -m 0755 findmichi /usr/local/bin/
+sudo findmichi pair https://vpn.example.org XXXXX-XXXXX-XXXXX-XXXXX   # code from the panel
+sudo install -m 0644 packaging/findmichi.service /etc/systemd/system/
+sudo systemctl enable --now findmichi
+findmichi status        # needs root (control socket is 0600)
+findmichi peers
+sudo findmichi down
+```
+
+The configuration (including the device private key) is stored in
+`/etc/findmichi/config.json` with mode 0600. `--transport auto|udp|ws` on `pair` selects the
+transport; `auto` tries UDP first and falls back to WebSocket over TLS (443).
+Windows and macOS clients follow in later milestones.

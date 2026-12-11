@@ -1,4 +1,4 @@
-# Threat model (STRIDE) — M1
+# Threat model (STRIDE) — M1 + M2
 
 Scope: server, panel, device API, browser proxy, extension, installers. The native protocol (M2) will extend this document.
 
@@ -33,6 +33,20 @@ Admin account and TOTP secret; device proxy credentials; pairing codes; `FM_SECR
 | Elevation | SSRF via exit to metadata / internal services / neighbour containers | Egress policy checks every resolved address (anti DNS rebinding), blocks private and own-network ranges by default. |
 | Elevation | Container breakout impact | Distroless non-root image, read-only root FS, all capabilities dropped, `no-new-privileges`, resource limits. |
 | Elevation | Revoked device keeps access | Revocation removes credentials from memory and closes live tunnels immediately. |
+
+## Native tunnel (M2)
+
+| Threat | Mitigation |
+|---|---|
+| Spoofing a device | Noise IK mutual authentication with enrolled X25519 keys; unknown keys hit the `tunnel` ban scope |
+| Replayed handshakes / packets | TAI64N per-device monotonic check; 2048-packet replay window; counters in the AEAD header |
+| Handshake flooding (CPU) | mac1 checked before DH; address-bound cookies (mac2) under load; ban ladder per IP |
+| Peer reaching a device outside its groups | relay checks shared ACL group for every packet; deny by default; peer lists filtered |
+| Source address spoofing inside the tunnel | relay drops packets whose source is not the sender's virtual address |
+| Revoked device keeps a session | revocation reloads the hub and drops sessions immediately |
+| Key compromise | session keys expire after 180 s; server static key stored sealed (XChaCha20-Poly1305) in the database |
+| Parser bugs | length-checked parsers, fuzz targets in CI |
+| Client config theft | config file 0600, control socket 0600 under /run/findmichi, systemd unit with CAP_NET_ADMIN only |
 
 ## Residual risks / open items
 
