@@ -46,7 +46,9 @@ grep -q 'state:     connected' st.txt
 IF=$(ifconfig -l | tr ' ' '\n' | grep utun | while read -r i; do ifconfig "$i" | grep -q 'inet 10.88.' && echo "$i"; done)
 echo "tunnel interface $IF"
 ping -c 3 10.88.0.1
-dig +short +time=3 @10.88.0.1 example.com A | grep -E '^[0-9.]+$'
+ok=0
+for _ in 1 2 3 4 5; do dig +short +time=3 +tries=1 @10.88.0.1 example.com A | grep -E '^[0-9.]+$' && { ok=1; break; }; sleep 2; done
+[ "$ok" = 1 ] || { dig +time=3 @10.88.0.1 example.com A || true; exit 1; }
 echo 'PASS paired through the daemon, connected, gateway ping, tunnel DNS'
 
 sudo $B exit on; sleep 3
