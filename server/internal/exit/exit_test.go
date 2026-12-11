@@ -109,3 +109,33 @@ func TestDNSFilter(t *testing.T) {
 		t.Fatal("garbage query accepted")
 	}
 }
+
+func TestSpliceHalfCloseEnds(t *testing.T) {
+	a1, a2 := net.Pipe()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			_, _ = c.Write([]byte("hi"))
+			_ = c.Close()
+		}
+	}()
+	b, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fin := make(chan struct{})
+	go func() { splice(a1, b, 5*time.Second); close(fin) }()
+	buf := make([]byte, 2)
+	_, _ = a2.Read(buf)
+	_ = a2.Close()
+	select {
+	case <-fin:
+	case <-time.After(3 * time.Second):
+		t.Fatal("splice did not finish after both sides closed")
+	}
+}

@@ -282,12 +282,14 @@ func (x *Exit) outLoop() {
 	}
 }
 
-// idleConn closes when no data moved for the idle period.
+// splice copies both directions until both are finished, an error occurs or no data
+// moved for the idle period. A clean EOF is passed on as a half close.
 func splice(a, b net.Conn, idle time.Duration) {
 	var once sync.Once
 	done := func() { once.Do(func() { _ = a.Close(); _ = b.Close() }) }
+	var wg sync.WaitGroup
 	cp := func(dst, src net.Conn) {
-		defer done()
+		defer wg.Done()
 		buf := make([]byte, 32<<10)
 		for {
 			_ = src.SetReadDeadline(time.Now().Add(idle))
@@ -295,20 +297,25 @@ func splice(a, b net.Conn, idle time.Duration) {
 			if n > 0 {
 				_ = dst.SetWriteDeadline(time.Now().Add(idle))
 				if _, werr := dst.Write(buf[:n]); werr != nil {
+					done()
 					return
 				}
 			}
 			if err != nil {
 				if tc, ok := dst.(interface{ CloseWrite() error }); ok && errors.Is(err, io.EOF) {
-					_ = tc.CloseWrite()
-					continue
+					_ = tc.CloseWrite() // half close; the other direction may continue
+					return
 				}
+				done()
 				return
 			}
 		}
 	}
+	wg.Add(2)
 	go cp(a, b)
-	cp(b, a)
+	go cp(b, a)
+	wg.Wait()
+	done()
 }
 
 func (x *Exit) onTCP(r *tcp.ForwarderRequest) {
