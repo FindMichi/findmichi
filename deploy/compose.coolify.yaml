@@ -8,8 +8,8 @@ services:
     restart: unless-stopped
     environment:
       - SERVICE_FQDN_FINDMICHI_8080
-      - FM_PUBLIC_URL=${SERVICE_FQDN_FINDMICHI}
-      - FM_PROXY_PUBLIC_HOST=${FM_PROXY_PUBLIC_HOST:?set the browser proxy host name}
+      - FM_PUBLIC_URL=${SERVICE_URL_FINDMICHI}
+      - FM_PROXY_PUBLIC_HOST=${FM_PROXY_PUBLIC_HOST}
       - FM_PROXY_PUBLIC_PORT=443
       - FM_PROXY_PROTOCOL=${FM_PROXY_PROTOCOL:-false}
       - FM_TRUSTED_PROXIES=${FM_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
