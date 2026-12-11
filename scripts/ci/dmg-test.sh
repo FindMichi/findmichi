@@ -6,6 +6,15 @@
 set -eux
 DMG=$1; SERVER=$2; CODE=$3
 B=/usr/local/bin/findmichi
+# Safety net for the CI runner: the kill switch cuts the runner off from its own control
+# channel, so if anything below hangs, lift it by hand after a few minutes.
+( sleep 240
+  sudo launchctl bootout system/com.findmichi.client 2>/dev/null
+  sudo pfctl -a com.apple/250.FindMichi -F all 2>/dev/null
+  sudo route -n delete -net 0.0.0.0/1 2>/dev/null
+  sudo route -n delete -net 128.0.0.0/1 2>/dev/null
+) >/dev/null 2>&1 &
+WATCHDOG=$!
 snap() { netstat -rn -f inet | grep -v utun | grep -vE '([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}' | awk '{print $1,$2,$4}' | sort; sudo pfctl -a com.apple/250.FindMichi -sr 2>/dev/null || true; scutil --dns | grep nameserver | sort -u; }
 snap > before.txt
 
@@ -57,4 +66,5 @@ snap > after.txt
 diff before.txt after.txt
 curl -sf -m 20 -o /dev/null https://github.com
 true
+kill $WATCHDOG 2>/dev/null || true
 echo 'PASS uninstalled cleanly: files, daemon, routes, pf, DNS; network works'
