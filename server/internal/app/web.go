@@ -123,7 +123,9 @@ func (a *App) secure(h http.Handler) http.Handler {
 		hd.Set("Content-Security-Policy", csp)
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("X-Frame-Options", "DENY")
-		hd.Set("Referrer-Policy", "no-referrer")
+		// "same-origin": nothing leaks cross-site, and browsers still send the real Origin
+		// header on same-origin form POSTs (with "no-referrer" it becomes the literal "null").
+		hd.Set("Referrer-Policy", "same-origin")
 		hd.Set("Cross-Origin-Opener-Policy", "same-origin")
 		hd.Set("Cross-Origin-Resource-Policy", "same-origin")
 		hd.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
@@ -177,10 +179,15 @@ func (a *App) preToken(w http.ResponseWriter, r *http.Request) string {
 	return a.mac(a.csrfKey, "pre:"+v)
 }
 
+// sameOrigin is the CSRF origin check. A present Origin must equal our public origin.
+// Browsers may send the opaque value "null" (e.g. under Referrer-Policy: no-referrer);
+// like an absent Origin it is accepted only when the browser itself reports that the
+// request is same-origin. Anything else is rejected (fail closed). The CSRF token is
+// still required by the callers.
 func (a *App) sameOrigin(r *http.Request) bool {
 	o := r.Header.Get("Origin")
 	want := a.cfg.PublicURL.Scheme + "://" + a.cfg.PublicURL.Host
-	if o != "" {
+	if o != "" && o != "null" {
 		return o == want
 	}
 	return r.Header.Get("Sec-Fetch-Site") == "same-origin"
