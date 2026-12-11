@@ -66,6 +66,7 @@ jobs:
           done
           wix build client/packaging/windows/findmichi.wxs -arch x64 -d Src=dist/amd64 -d Version=$V -o dist/pkg/FindMichi-$V-x64.msi
           wix build client/packaging/windows/findmichi.wxs -arch arm64 -d Src=dist/arm64 -d Version=$V -o dist/pkg/FindMichi-$V-arm64.msi
+          rm -f dist/pkg/*.wixpdb
           ls -l dist/pkg
           echo "VERSION=$V" >> "$GITHUB_ENV"
       - name: msi test (silent install, pair, connect, silent uninstall, verify cleanup)
