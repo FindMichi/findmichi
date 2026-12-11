@@ -1,0 +1,8 @@
+# Rebuildable outputs
+node_modules/
+extension/build/
+/server/internal/app/extbundle/*
+!/server/internal/app/extbundle/.keep
+*.db
+*.zip
+/server/findmichi-server
