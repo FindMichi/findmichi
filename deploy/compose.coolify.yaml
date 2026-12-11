@@ -20,6 +20,7 @@ services:
       - FM_EXIT_DEFAULT=${FM_EXIT_DEFAULT:-true}
       - FM_EXIT_BLOCK_PORTS=${FM_EXIT_BLOCK_PORTS:-25}
       - FM_EXIT_BLOCK_EXTRA=${FM_EXIT_BLOCK_EXTRA:-}
+      - FM_EXIT_NATIVE=${FM_EXIT_NATIVE:-true}
       # Native clients reach the tunnel over wss://<panel>/api/v1/tunnel (443) by default.
       # For the faster UDP path, publish the port and set FM_UDP_PUBLIC=host:port, e.g.
       #   ports: ["9443:9443/udp"]   (and allow UDP 9443 in the host/cloud firewall)

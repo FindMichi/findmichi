@@ -82,6 +82,7 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET /devices", a.admin(a.devices))
 	m.HandleFunc("POST /devices/{id}/revoke", a.admin(a.deviceRevoke))
 	m.HandleFunc("POST /devices/{id}/exit", a.admin(a.deviceExit))
+	m.HandleFunc("POST /native/{id}/exit", a.admin(a.nativeExit))
 	m.HandleFunc("GET /pairing", a.admin(a.pairing))
 	m.HandleFunc("POST /pairing", a.admin(a.pairingCreate))
 	m.HandleFunc("POST /pairing/{id}/delete", a.admin(a.pairingDelete))

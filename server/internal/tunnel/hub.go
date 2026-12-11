@@ -24,6 +24,8 @@ type Device struct {
 	IPv4   netip.Addr
 	IPv6   netip.Addr
 	Groups map[int64]bool
+	// Exit is the admin permission for the internet exit.
+	Exit bool
 }
 
 // Visible reports whether two devices may see each other: they must share an ACL group.
@@ -37,6 +39,22 @@ func Visible(a, b *Device) bool {
 		}
 	}
 	return false
+}
+
+// Exiter is the internet exit (see package exit).
+type Exiter interface {
+	Inject(pkt []byte)
+	DropSource(src netip.Addr)
+}
+
+// Gateways are the server's own addresses inside the virtual network (first host).
+func (h *Hub) Gateways() (netip.Addr, netip.Addr) {
+	g4 := h.prefix4.Masked().Addr().Next()
+	var g6 netip.Addr
+	if h.prefix6.IsValid() {
+		g6 = h.prefix6.Masked().Addr().Next()
+	}
+	return g4, g6
 }
 
 // Sender writes one packet back to where a peer was last authenticated from.
@@ -61,6 +79,8 @@ type Hub struct {
 	Banned func(ip string) bool
 	Fail   func(ip string)
 	Now    func() time.Time
+	// Exit receives packets for destinations outside the virtual network (nil: no exit).
+	Exit Exiter
 
 	mu     sync.Mutex
 	byPub  map[[32]byte]*Device
@@ -81,6 +101,18 @@ func New(static proto.Keypair, p4, p6 netip.Prefix, log *slog.Logger) *Hub {
 // sessions of removed devices and pushes fresh peer lists to connected clients.
 func (h *Hub) Load(devs []*Device) {
 	h.mu.Lock()
+	var lost []netip.Addr
+	for _, old := range h.byPub {
+		keep := false
+		for _, d := range devs {
+			if d.ID == old.ID && d.Exit {
+				keep = true
+			}
+		}
+		if old.Exit && !keep {
+			lost = append(lost, old.IPv4, old.IPv6)
+		}
+	}
 	h.byPub, h.byIP = map[[32]byte]*Device{}, map[netip.Addr]*Device{}
 	for _, d := range devs {
 		h.byPub[d.Pub] = d
@@ -103,6 +135,13 @@ func (h *Hub) Load(devs []*Device) {
 		ps = append(ps, p)
 	}
 	h.mu.Unlock()
+	if h.Exit != nil {
+		for _, a := range lost {
+			if a.IsValid() {
+				h.Exit.DropSource(a)
+			}
+		}
+	}
 	for _, p := range ps {
 		h.pushConfig(p)
 	}
@@ -266,7 +305,16 @@ func (h *Hub) relay(from *peer, ipkt []byte, now time.Time) {
 		return
 	}
 	dd := h.byIP[dst]
-	if dd == nil || !Visible(sd, dd) { // ACL: deny by default
+	if dd == nil {
+		// Not a device: internet exit (or the gateway's DNS/ping), only with admin permission.
+		exit := h.Exit != nil && sd.Exit && !h.virtualNonGateway(dst)
+		h.mu.Unlock()
+		if exit {
+			h.Exit.Inject(ipkt)
+		}
+		return
+	}
+	if !Visible(sd, dd) { // ACL: deny by default
 		h.mu.Unlock()
 		return
 	}
@@ -286,12 +334,50 @@ func (h *Hub) relay(from *peer, ipkt []byte, now time.Time) {
 	}
 }
 
+// virtualNonGateway reports whether dst is inside the virtual network but is not the
+// gateway: such packets are for absent devices and are dropped, never sent to the exit.
+func (h *Hub) virtualNonGateway(dst netip.Addr) bool {
+	g4, g6 := h.Gateways()
+	if dst == g4 || (g6.IsValid() && dst == g6) {
+		return false
+	}
+	return h.prefix4.Contains(dst) || (h.prefix6.IsValid() && h.prefix6.Contains(dst))
+}
+
+// Deliver sends a packet from the exit to the device that owns dst.
+func (h *Hub) Deliver(dst netip.Addr, ipkt []byte) {
+	h.mu.Lock()
+	d := h.byIP[dst]
+	var s *proto.Session
+	var snd Sender
+	if d != nil && d.Exit {
+		if p := h.peers[d.ID]; p != nil {
+			s, snd = p.cur, p.send
+		}
+	}
+	h.mu.Unlock()
+	if s == nil || snd == nil {
+		return
+	}
+	out, err := s.Seal(append([]byte{proto.FrameIP}, ipkt...), h.Now())
+	if err == nil {
+		_ = snd(out)
+	}
+}
+
 func (h *Hub) pushConfig(p *peer) {
 	h.mu.Lock()
 	d := p.dev
 	cfg := proto.Config{Name: d.Name, IPv4: netip.PrefixFrom(d.IPv4, h.prefix4.Bits()), MTU: proto.MTU}
 	if d.IPv6.IsValid() {
 		cfg.IPv6 = netip.PrefixFrom(d.IPv6, h.prefix6.Bits())
+	}
+	if h.Exit != nil && d.Exit {
+		g4, g6 := h.Gateways()
+		cfg.Exit, cfg.DNS = true, []netip.Addr{g4}
+		if g6.IsValid() && d.IPv6.IsValid() {
+			cfg.DNS = append(cfg.DNS, g6)
+		}
 	}
 	for _, o := range h.byPub {
 		if Visible(d, o) {

@@ -169,3 +169,17 @@ func TestRevokeDropsSession(t *testing.T) {
 		t.Fatal("revoked device still relays")
 	}
 }
+
+func TestExitRouting(t *testing.T) {
+	h := New(proto.Keypair{}, netip.MustParsePrefix("10.88.0.0/16"), netip.MustParsePrefix("fd00:1::/64"), nil)
+	g4, g6 := h.Gateways()
+	if g4 != netip.MustParseAddr("10.88.0.1") || g6 != netip.MustParseAddr("fd00:1::1") {
+		t.Fatalf("gateways %s %s", g4, g6)
+	}
+	if h.virtualNonGateway(g4) || h.virtualNonGateway(g6) || h.virtualNonGateway(netip.MustParseAddr("1.1.1.1")) {
+		t.Error("gateway/public must go to the exit")
+	}
+	if !h.virtualNonGateway(netip.MustParseAddr("10.88.3.3")) || !h.virtualNonGateway(netip.MustParseAddr("fd00:1::5")) {
+		t.Error("absent virtual addresses must never reach the exit")
+	}
+}

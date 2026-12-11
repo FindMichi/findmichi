@@ -30,6 +30,8 @@ Admin account and TOTP secret; device proxy credentials; pairing codes; `FM_SECR
 | Information disclosure | Phone-home | None by design; CI banned-string scan over source and artifacts. |
 | DoS | Argon2 memory exhaustion | Concurrency bounded; request size limits; server timeouts. |
 | DoS | Strike-table flooding with random IDs | Row cap + purge; IP key always applies. |
+| Elevation | Native exit used to reach the server LAN, Docker networks or metadata | Userspace NAT re-originates each flow through the same egress policy; fixed blocks for loopback, link-local, multicast and the virtual network; DNS answers into blocked ranges are removed. |
+| Information disclosure | DNS / IPv6 leaks on the client, traffic outside the tunnel after a drop | Policy routing with marked tunnel sockets, nftables DNS and IPv6 rules, kill switch (default on), state file for crash restore. |
 | Elevation | SSRF via exit to metadata / internal services / neighbour containers | Egress policy checks every resolved address (anti DNS rebinding), blocks private and own-network ranges by default. |
 | Elevation | Container breakout impact | Distroless non-root image, read-only root FS, all capabilities dropped, `no-new-privileges`, resource limits. |
 | Elevation | Revoked device keeps access | Revocation removes credentials from memory and closes live tunnels immediately. |

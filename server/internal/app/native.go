@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/findmichi/findmichi/proto"
+	"github.com/findmichi/findmichi/server/internal/exit"
 	"github.com/findmichi/findmichi/server/internal/ladder"
 	"github.com/findmichi/findmichi/server/internal/tunnel"
 )
@@ -140,7 +141,38 @@ func (a *App) setupTunnel() error {
 		res, _ := a.ladder.Fail(ladder.ScopeTunnel, ladder.Keys(ip, "", ""))
 		a.audit("-", ip, "tunnel_unknown_key", "fails="+strconv.Itoa(res.Fails))
 	}
+	if a.cfg.ExitNative {
+		if err := a.setupExit(); err != nil {
+			return err
+		}
+	}
 	return a.reloadTunnel()
+}
+
+// exitAllowed applies the shared egress policy (same rules as the browser proxy).
+func (a *App) exitAllowed(ip netip.Addr, port uint16) bool {
+	if a.cfg.BlockPorts[int(port)] {
+		return false
+	}
+	return a.egress.Allowed(net.IP(ip.Unmap().AsSlice()))
+}
+
+// setupExit starts the userspace internet exit for native clients.
+func (a *App) setupExit() error {
+	g4, g6 := a.hub.Gateways()
+	res := &exit.Resolver{Upstream: a.cfg.DNSUpstream, Allowed: func(ip netip.Addr) bool { return a.egress.Allowed(net.IP(ip.AsSlice())) }}
+	if res.Upstream == "" {
+		res.Upstream = exit.SystemUpstream("/etc/resolv.conf")
+	}
+	x, err := exit.New(exit.Options{Gateway4: g4, Gateway6: g6, Allowed: a.exitAllowed,
+		Virtual: []netip.Prefix{a.v4Prefix(), a.ula()}, DNS: res.Answer, Deliver: a.hub.Deliver,
+		MTU: proto.MTU, MaxFlows: a.cfg.ExitMaxFlows, MaxFlowsPerSrc: a.cfg.ExitMaxFlowsPerDevice, Log: a.log})
+	if err != nil {
+		return err
+	}
+	a.exit = x
+	a.hub.Exit = x
+	return nil
 }
 
 // Hub exposes the tunnel hub to main (UDP listener).
@@ -163,7 +195,7 @@ func (a *App) reloadTunnel() error {
 		}
 	}
 	_ = rows.Close()
-	rows, err = a.db.Query(`SELECT id,name,pubkey,ipv4,ipv6 FROM devices WHERE status='active' AND kind='native'`)
+	rows, err = a.db.Query(`SELECT id,name,pubkey,ipv4,ipv6,exit_allowed FROM devices WHERE status='active' AND kind='native'`)
 	if err != nil {
 		return err
 	}
@@ -171,7 +203,8 @@ func (a *App) reloadTunnel() error {
 	for rows.Next() {
 		var id int64
 		var n, pk, v4, v6 string
-		if rows.Scan(&id, &n, &pk, &v4, &v6) != nil {
+		var ex bool
+		if rows.Scan(&id, &n, &pk, &v4, &v6, &ex) != nil {
 			continue
 		}
 		raw, err := base64.StdEncoding.DecodeString(pk)
@@ -180,7 +213,7 @@ func (a *App) reloadTunnel() error {
 			continue
 		}
 		a6, _ := netip.ParseAddr(v6)
-		d := &tunnel.Device{ID: id, Name: n, IPv4: a4, IPv6: a6, Groups: groups[id]}
+		d := &tunnel.Device{ID: id, Name: n, IPv4: a4, IPv6: a6, Groups: groups[id], Exit: ex}
 		copy(d.Pub[:], raw)
 		devs = append(devs, d)
 	}
@@ -232,6 +265,7 @@ type nativeRow struct {
 	Name, IPv4, IPv6 string
 	Created, Seen    int64
 	Online           string
+	Exit             bool
 	Groups           map[int64]bool
 }
 
@@ -244,11 +278,11 @@ type groupRow struct {
 func (a *App) nativeList() ([]nativeRow, []groupRow) {
 	online := a.hub.Online()
 	var list []nativeRow
-	rows, err := a.db.Query(`SELECT id,name,ipv4,ipv6,created FROM devices WHERE status='active' AND kind='native' ORDER BY id`)
+	rows, err := a.db.Query(`SELECT id,name,ipv4,ipv6,created,exit_allowed FROM devices WHERE status='active' AND kind='native' ORDER BY id`)
 	if err == nil {
 		for rows.Next() {
 			var d nativeRow
-			if rows.Scan(&d.ID, &d.Name, &d.IPv4, &d.IPv6, &d.Created) == nil {
+			if rows.Scan(&d.ID, &d.Name, &d.IPv4, &d.IPv6, &d.Created, &d.Exit) == nil {
 				d.Online = ipOnly(online[d.ID])
 				d.Groups = map[int64]bool{}
 				list = append(list, d)
@@ -301,6 +335,10 @@ func (a *App) nativePage(w http.ResponseWriter, _ *http.Request, s *session) {
 	list, groups := a.nativeList()
 	d := a.base(s)
 	d["Native"], d["Groups"], d["ServerKey"], d["CIDR"], d["ULA"] = list, groups, base64.StdEncoding.EncodeToString(a.tunnelPub), a.v4Prefix().String(), a.ula().String()
+	d["ExitOn"] = a.exit != nil
+	if a.exit != nil {
+		d["ExitFlows"] = a.exit.Flows()
+	}
 	a.render(w, 200, "native", d)
 }
 
@@ -379,6 +417,20 @@ func (a *App) nativeRevoke(w http.ResponseWriter, r *http.Request, s *session) {
 			_, _ = a.db.Exec(`DELETE FROM device_groups WHERE device_id=?`, id)
 			_ = a.reloadTunnel()
 			a.audit(s.username, a.ip(r), "device_revoked", "id="+strconv.FormatInt(id, 10)+" kind=native")
+		}
+	}
+	http.Redirect(w, r, "/native", http.StatusSeeOther)
+}
+
+// nativeExit sets the admin exit permission of a native device (audited).
+func (a *App) nativeExit(w http.ResponseWriter, r *http.Request, s *session) {
+	id, ok := pathID(r)
+	v := r.PostFormValue("allow") == "1"
+	if ok {
+		res, err := a.db.Exec(`UPDATE devices SET exit_allowed=? WHERE id=? AND status='active' AND kind='native'`, v, id)
+		if n, _ := res.RowsAffected(); err == nil && n == 1 {
+			a.audit(s.username, a.ip(r), "device_exit", "id="+strconv.FormatInt(id, 10)+" kind=native allow="+strconv.FormatBool(v))
+			_ = a.reloadTunnel()
 		}
 	}
 	http.Redirect(w, r, "/native", http.StatusSeeOther)

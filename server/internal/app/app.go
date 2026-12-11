@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/findmichi/findmichi/server/internal/exit"
 	"github.com/findmichi/findmichi/server/internal/ladder"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/hkdf"
@@ -38,6 +39,7 @@ type App struct {
 	proxyLim  *limiter
 	Now       func() time.Time
 	hub       *tunnel.Hub
+	exit      *exit.Exit
 	pairMu    sync.Mutex
 	tunnelPub []byte
 }

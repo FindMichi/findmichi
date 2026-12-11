@@ -24,4 +24,4 @@ FindMichi'nin çekirdeği her zaman açık kaynak kalacak. Açık sürümden hi�
 ## Lisans
 
 Sunucu AGPL-3.0, istemci, eklenti ve ortak protokol Apache-2.0. Katkılar için [CLA](../../CLA.md) gerekir.
-Kurulum: [docs/INSTALL.md](../INSTALL.md).
+Kurulum: [docs/INSTALL.md](../INSTALL.md). İnternet çıkışı: [EXIT.md](EXIT.md).

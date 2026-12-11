@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -40,6 +41,11 @@ type Config struct {
 	LogLevel      string
 	UDPListen     string
 	UDPPublic     string
+	// Internet exit for native clients (userspace NAT).
+	ExitNative            bool
+	ExitMaxFlows          int
+	ExitMaxFlowsPerDevice int
+	DNSUpstream           string
 }
 
 func env(k, def string) string {
@@ -155,6 +161,20 @@ func LoadConfig() (*Config, error) {
 		if err != nil || err2 != nil || h == "" || n < 1 || n > 65535 {
 			return nil, errors.New("FM_UDP_PUBLIC must be host:port (the UDP address clients can reach)")
 		}
+	}
+	c.ExitNative = env("FM_EXIT_NATIVE", "true") == "true"
+	if c.ExitMaxFlows, err = strconv.Atoi(env("FM_EXIT_MAX_FLOWS", "2048")); err != nil || c.ExitMaxFlows < 16 || c.ExitMaxFlows > 1000000 {
+		return nil, errors.New("FM_EXIT_MAX_FLOWS invalid")
+	}
+	if c.ExitMaxFlowsPerDevice, err = strconv.Atoi(env("FM_EXIT_MAX_FLOWS_PER_DEVICE", "512")); err != nil || c.ExitMaxFlowsPerDevice < 8 || c.ExitMaxFlowsPerDevice > c.ExitMaxFlows {
+		return nil, errors.New("FM_EXIT_MAX_FLOWS_PER_DEVICE invalid")
+	}
+	if v := env("FM_DNS_UPSTREAM", ""); v != "" {
+		ap, err := netip.ParseAddrPort(v)
+		if err != nil {
+			return nil, errors.New("FM_DNS_UPSTREAM must be ip:port")
+		}
+		c.DNSUpstream = ap.String()
 	}
 	return c, nil
 }

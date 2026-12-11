@@ -37,6 +37,10 @@ Open the panel. The wizard asks for the one-time setup token, then creates the a
 
 Locked out? `docker exec <container> /app/findmichi-server admin recover` removes the admin account (devices are kept) and prints a new setup token. Bans: `... bans list` / `... bans clear <id|all>`.
 
+## Internet exit for native clients
+
+See [EXIT.md](EXIT.md). It needs no extra container privileges.
+
 ## Browser extension
 
 The panel's **Download** page offers a zip preconfigured with your panel address (load it unpacked in `chrome://extensions`). The generic store build has an empty server field. Pair with a code created on the **Pairing** page.

@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/findmichi/findmichi/client/internal/engine"
+	"github.com/findmichi/findmichi/client/internal/netcfg"
 	"github.com/findmichi/findmichi/client/internal/tun"
 	"github.com/findmichi/findmichi/proto"
 )
@@ -45,6 +46,39 @@ type Config struct {
 	IPv6       string `json:"ipv6,omitempty"`
 	Interface  string `json:"interface"`
 	Transport  string `json:"transport"` // auto | udp | ws
+	// Exit routes all traffic through the server when the admin allows it (default on).
+	Exit *bool `json:"exit,omitempty"`
+	// KillSwitch blocks traffic outside the tunnel while the exit is on (default on).
+	KillSwitch *bool `json:"kill_switch,omitempty"`
+	// AllowLAN keeps the local network reachable (default on).
+	AllowLAN *bool `json:"allow_lan,omitempty"`
+}
+
+func boolOr(p *bool, def bool) bool {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+func stateDir() string {
+	if p := os.Getenv("FINDMICHI_STATE_DIR"); p != "" {
+		return p
+	}
+	return "/run/findmichi"
+}
+
+func saveConfig(c *Config) error {
+	b, _ := json.MarshalIndent(c, "", "  ") // #nosec G117 -- the key is written only to the 0600 config file
+	p := cfgPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
 }
 
 func cfgPath() string {
@@ -68,6 +102,12 @@ func usage() {
   findmichi down          stop the running tunnel
   findmichi status        show connection state
   findmichi peers         list visible peers
+  findmichi exit on|off   route all traffic through the server (if the admin allows it)
+  findmichi killswitch on|off
+                          block traffic outside the tunnel while the exit is on
+  findmichi lan on|off    keep the local network reachable while the exit is on
+  findmichi cleanup [--all]
+                          restore routing and DNS after a crash (--all also lifts the kill switch)
   findmichi version`)
 	os.Exit(2)
 }
@@ -91,6 +131,24 @@ func main() {
 		err = status(false)
 	case "peers":
 		err = status(true)
+	case "exit", "killswitch", "lan":
+		err = toggle(os.Args[1], os.Args[2:])
+	case "cleanup":
+		all := len(os.Args) > 2 && os.Args[2] == "--all"
+		c, _ := loadConfig()
+		keep := !all && c != nil && boolOr(c.KillSwitch, true) && boolOr(c.Exit, true)
+		m := netcfg.NewManager(stateDir())
+		if !m.Pending() && !all {
+			fmt.Println("nothing to clean up")
+			break
+		}
+		err = m.Restore(keep)
+		if err == nil && keep {
+			fmt.Println("routing and DNS restored; the kill switch stays on until the tunnel is back (findmichi cleanup --all lifts it)")
+		} else if err == nil || errors.Is(err, os.ErrNotExist) {
+			err = nil
+			fmt.Println("network settings restored")
+		}
 	case "version":
 		fmt.Println(version)
 	default:
@@ -197,16 +255,7 @@ func pair(args []string) error {
 	}
 	c := Config{Server: u.String(), ServerKey: out.ServerKey, WSURL: out.WSURL, UDP: out.UDP, PrivateKey: base64.StdEncoding.EncodeToString(kp.Private),
 		Name: out.Name, IPv4: out.IPv4, IPv6: out.IPv6, Interface: "fm0", Transport: mode}
-	b, _ := json.MarshalIndent(c, "", "  ") // #nosec G117 -- the key is written only to the 0600 config file
-	p := cfgPath()
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, p); err != nil {
+	if err := saveConfig(&c); err != nil {
 		return err
 	}
 	fmt.Printf("paired as %q with address %s; start with: findmichi up (or systemctl enable --now findmichi)\n", out.Name, out.IPv4)
@@ -235,31 +284,51 @@ func up() error {
 	if ifname == "" {
 		ifname = "fm0"
 	}
-	dev, err := tun.Open(ifname)
-	if err != nil {
-		return err
-	}
-	defer dev.Close()
-	e := engine.New(engine.Settings{Key: kp, ServerPub: spub, UDP: c.UDP, WSURL: c.WSURL, Mode: c.Transport}, dev, log)
-	var applied string
-	e.OnConfig = func(cfg proto.Config) {
-		key := cfg.IPv4.String() + cfg.IPv6.String()
-		if key == applied {
-			return
+	// Resolve the server before anything is redirected into the tunnel.
+	md := &markedDialer{cache: map[string][]string{}}
+	for _, raw := range []string{c.WSURL, "udp://" + c.UDP} {
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			for i := 0; i < 30; i++ {
+				if md.Warm(u.Hostname()) == nil {
+					break
+				}
+				time.Sleep(time.Second)
+			}
 		}
-		if err := tun.Configure(ifname, cfg.MTU, cfg.IPv4, cfg.IPv6); err != nil {
-			log.Error("configure interface", "err", err)
-			return
-		}
-		applied = key
-		log.Info("interface configured", "if", ifname, "ipv4", cfg.IPv4.String(), "peers", len(cfg.Peers))
 	}
 	ln, err := listenControl()
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
-	go serveControl(ln, e)
+	nm := netcfg.NewManager(stateDir())
+	if nm.Pending() { // left over from a crash
+		_ = nm.Restore(false)
+	}
+	dev, err := tun.Open(ifname)
+	if err != nil {
+		return err
+	}
+	defer dev.Close()
+	e := engine.New(engine.Settings{Key: kp, ServerPub: spub, UDP: c.UDP, WSURL: c.WSURL, Mode: c.Transport, Dial: md.DialContext}, dev, log)
+	nt := &netState{cfg: c, nm: nm, ifname: ifname, log: log}
+	defer nt.restore()
+	// Fail closed from the start: the kill switch is up before the first packet.
+	nt.apply()
+	var applied string
+	e.OnConfig = func(cfg proto.Config) {
+		key := cfg.IPv4.String() + cfg.IPv6.String()
+		if key != applied {
+			if err := tun.Configure(ifname, cfg.MTU, cfg.IPv4, cfg.IPv6); err != nil {
+				log.Error("configure interface", "err", err)
+				return
+			}
+			applied = key
+			log.Info("interface configured", "if", ifname, "ipv4", cfg.IPv4.String(), "peers", len(cfg.Peers), "exit", cfg.Exit)
+		}
+		nt.setServer(cfg)
+	}
+	go serveControl(ln, e, nt)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	go func() { <-sig; e.Stop() }()
@@ -284,7 +353,7 @@ func listenControl() (net.Listener, error) {
 	return ln, err
 }
 
-func serveControl(ln net.Listener, e *engine.Engine) {
+func serveControl(ln net.Listener, e *engine.Engine, nt *netState) {
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -293,11 +362,19 @@ func serveControl(ln net.Listener, e *engine.Engine) {
 		go func() {
 			defer c.Close()
 			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
-			line := make([]byte, 16)
+			line := make([]byte, 32)
 			n, _ := c.Read(line)
-			switch strings.TrimSpace(string(line[:n])) {
+			cmd := strings.TrimSpace(string(line[:n]))
+			switch cmd {
 			case "status":
-				_ = json.NewEncoder(c).Encode(e.Status())
+				_ = json.NewEncoder(c).Encode(statusOut{Status: e.Status(), Net: nt.info()})
+			case "exit on", "exit off", "killswitch on", "killswitch off", "lan on", "lan off":
+				f := strings.Fields(cmd)
+				if err := nt.set(f[0], f[1] == "on"); err != nil {
+					_ = json.NewEncoder(c).Encode(map[string]string{"error": err.Error()})
+					return
+				}
+				_ = json.NewEncoder(c).Encode(nt.info())
 			case "down":
 				_, _ = c.Write([]byte("{}\n"))
 				e.Stop()
@@ -325,13 +402,15 @@ func status(peers bool) error {
 	if err != nil {
 		return err
 	}
-	var s engine.Status
-	if err := json.Unmarshal(b, &s); err != nil {
+	var so statusOut
+	if err := json.Unmarshal(b, &so); err != nil {
 		return err
 	}
+	s := so.Status
 	if !peers {
 		fmt.Printf("state:     %s\ntransport: %s\naddress:   %s %s\nname:      %s\npeers:     %d\nrx/tx:     %d / %d bytes\n",
 			s.State, s.Transport, s.Config.IPv4, s.Config.IPv6, s.Config.Name, len(s.Config.Peers), s.RxBytes, s.TxBytes)
+		fmt.Printf("exit:      %s\nkillswitch: %s\n", so.Net.Exit, so.Net.KillSwitch)
 		if s.Error != "" {
 			fmt.Println("last error:", s.Error)
 		}

@@ -31,6 +31,10 @@ type Config struct {
 	IPv6  netip.Prefix `json:"ipv6"`
 	MTU   int          `json:"mtu"`
 	Peers []Peer       `json:"peers"`
+	// Exit is true when the admin allows this device to use the internet exit.
+	Exit bool `json:"exit,omitempty"`
+	// DNS lists the tunnel resolvers (the gateway addresses) when Exit is true.
+	DNS []netip.Addr `json:"dns,omitempty"`
 }
 
 // EncodeConfig returns a config frame.
@@ -51,7 +55,7 @@ func DecodeConfig(b []byte) (*Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return nil, err
 	}
-	if !c.IPv4.IsValid() || !c.IPv4.Addr().Is4() || len(c.Peers) > 100000 {
+	if !c.IPv4.IsValid() || !c.IPv4.Addr().Is4() || len(c.Peers) > 100000 || len(c.DNS) > 4 {
 		return nil, errors.New("proto: invalid config")
 	}
 	return &c, nil

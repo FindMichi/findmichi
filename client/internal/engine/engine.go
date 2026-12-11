@@ -23,6 +23,7 @@ type Settings struct {
 	UDP       string // optional host:port
 	WSURL     string
 	Mode      string // auto | udp | ws
+	Dial      DialFunc
 }
 
 // Status is reported over the control socket.
@@ -88,12 +89,12 @@ func randIdx() uint32 {
 
 func (e *Engine) dial(prefer string) (Transport, error) {
 	if prefer == "udp" && e.s.UDP != "" {
-		return DialUDP(e.s.UDP)
+		return DialUDP(e.s.UDP, e.s.Dial)
 	}
 	if e.s.WSURL == "" {
 		return nil, errors.New("no websocket url configured")
 	}
-	return DialWS(e.s.WSURL)
+	return DialWS(e.s.WSURL, e.s.Dial)
 }
 
 // Run connects and keeps the tunnel up until Stop.

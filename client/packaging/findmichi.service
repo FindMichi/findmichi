@@ -6,19 +6,22 @@ After=network-online.target
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/findmichi up
+# After a crash: restore routing and DNS; the kill switch stays on until the tunnel is
+# back (or "findmichi cleanup --all").
+ExecStopPost=/usr/local/bin/findmichi cleanup
 Restart=on-failure
 RestartSec=5
 RuntimeDirectory=findmichi
 RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
 CapabilityBoundingSet=CAP_NET_ADMIN
 AmbientCapabilities=CAP_NET_ADMIN
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/run/findmichi
+ReadWritePaths=/run/findmichi /etc/findmichi -/etc/resolv.conf
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelModules=yes
-ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=yes

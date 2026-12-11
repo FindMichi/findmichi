@@ -14,4 +14,7 @@ sudo findmichi down
 The configuration (including the device private key) is stored in
 `/etc/findmichi/config.json` with mode 0600. `--transport auto|udp|ws` on `pair` selects the
 transport; `auto` tries UDP first and falls back to WebSocket over TLS (443).
+Internet exit, DNS and IPv6 leak protection and the kill switch are described in
+[docs/EXIT.md](../docs/EXIT.md).
+
 Windows and macOS clients follow in later milestones.

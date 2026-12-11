@@ -90,8 +90,10 @@
 
 {{define "native"}}{{template "head" .}}<section class="card"><h1>Native devices</h1>
 <p class="muted">Virtual network <code>{{.CIDR}}</code> · <code>{{.ULA}}</code>. Server key <span class="mono small">{{.ServerKey}}</span></p>
-{{if .Native}}<table><tr><th>Name</th><th>Address</th><th>Connected from</th><th>Paired</th><th></th></tr>
+<p class="muted">Internet exit: {{if .ExitOn}}enabled on this server ({{.ExitFlows}} open flows). A device uses it only when you allow it here and its owner turns it on with <code>findmichi exit on</code>. Private, loopback, link-local, metadata and Docker ranges are always blocked.{{else}}disabled on this server (<code>FM_EXIT_NATIVE=false</code>).{{end}}</p>
+{{if .Native}}<table><tr><th>Name</th><th>Address</th><th>Connected from</th><th>Paired</th><th>Internet exit</th><th></th></tr>
 {{range .Native}}<tr><td>{{.Name}}</td><td class="mono small">{{.IPv4}}<br>{{.IPv6}}</td><td>{{if .Online}}{{.Online}}{{else}}<span class="muted">offline</span>{{end}}</td><td>{{ts .Created}}</td>
+<td><form method="post" action="/native/{{.ID}}/exit" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{if .Exit}}<input type="hidden" name="allow" value="0"><button>Allowed · deny</button>{{else}}<input type="hidden" name="allow" value="1"><button class="ghost">Denied · allow</button>{{end}}</form></td>
 <td><form method="post" action="/native/{{.ID}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="danger">Revoke</button></form></td></tr>{{end}}</table>
 {{else}}<p class="muted">No native devices. Create a pairing code and run <code>findmichi pair</code> on the device.</p>{{end}}</section>{{template "foot" .}}{{end}}
 
