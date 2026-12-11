@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # syntax=docker/dockerfile:1
-FROM --platform=$BUILDPLATFORM node:24-alpine AS ext
+FROM --platform=$BUILDPLATFORM node:25-alpine AS ext
 WORKDIR /ext
 COPY extension/package.json extension/package-lock.json ./
 RUN npm ci --ignore-scripts
