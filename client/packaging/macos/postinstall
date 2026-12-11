@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# The service is registered after pairing: sudo findmichi pair <server> <code>;
+# sudo findmichi service install
+chmod 0755 /usr/local/bin/findmichi
+exit 0

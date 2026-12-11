@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"strings"
 	"sync"
 
@@ -29,15 +30,18 @@ type netState struct {
 	cfg    *Config
 	nm     *netcfg.Manager
 	ifname string
+	luid   uint64
 	log    *slog.Logger
-	srv    *proto.Config
-	err    string
+	// endpoints are the server addresses (kept outside the tunnel on macOS/Windows).
+	endpoints []netip.Addr
+	srv       *proto.Config
+	err       string
 }
 
 func (n *netState) plan() netcfg.Plan {
 	want := boolOr(n.cfg.Exit, true)
 	ks := want && boolOr(n.cfg.KillSwitch, true)
-	p := netcfg.Plan{If: n.ifname, KillSwitch: ks, AllowLAN: boolOr(n.cfg.AllowLAN, true)}
+	p := netcfg.Plan{If: n.ifname, KillSwitch: ks, AllowLAN: boolOr(n.cfg.AllowLAN, true), LUID: n.luid, Endpoints: n.endpoints}
 	if n.srv != nil {
 		p.Addr4 = n.srv.IPv4.Addr()
 		if !n.srv.Exit {
@@ -111,6 +115,16 @@ func (n *netState) info() netInfo {
 		in.Exit += " (error: " + n.err + ")"
 	}
 	return in
+}
+
+// pause releases everything while the user has disconnected on purpose.
+func (n *netState) pause() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.srv = nil
+	if err := n.nm.Restore(false); err != nil && !strings.Contains(err.Error(), "no such file") {
+		n.log.Warn("restore network settings", "err", err)
+	}
 }
 
 func (n *netState) restore() {

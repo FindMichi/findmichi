@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build linux
+
 // Package tun opens a Linux TUN device and configures it with iproute2.
 package tun
 
@@ -41,6 +43,27 @@ func Open(name string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), "/dev/net/tun"), nil
 }
 
+// Device is an open tunnel interface.
+type Device struct {
+	*os.File
+	name string
+}
+
+// Name returns the interface name.
+func (d *Device) Name() string { return d.name }
+
+// LUID is only meaningful on Windows.
+func (d *Device) LUID() uint64 { return 0 }
+
+// OpenDevice opens the interface (the name is used as given on Linux).
+func OpenDevice(name string) (*Device, error) {
+	f, err := Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return &Device{File: f, name: name}, nil
+}
+
 func ip(args ...string) error {
 	out, err := exec.Command("ip", args...).CombinedOutput() // #nosec G204 -- fixed binary; args are validated netip/interface values
 	if err != nil {
@@ -50,7 +73,9 @@ func ip(args ...string) error {
 }
 
 // Configure sets the MTU, brings the link up and assigns the addresses (replacing old ones).
-func Configure(name string, mtu int, v4, v6 netip.Prefix) error {
+func Configure(d *Device, mtu int, v4, v6 netip.Prefix) error { return configure(d.name, mtu, v4, v6) }
+
+func configure(name string, mtu int, v4, v6 netip.Prefix) error {
 	if !nameRe.MatchString(name) || mtu < 576 || mtu > 9000 {
 		return fmt.Errorf("invalid interface settings")
 	}

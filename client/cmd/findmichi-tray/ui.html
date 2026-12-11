@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FindMichi</title>
+<style>
+:root{--bg:#f6f5f1;--fg:#1f1f1d;--muted:#77756f;--card:#fff;--line:#e4e2dc;--acc:#3f6f5a}
+:root[data-theme=night]{--bg:#141413;--fg:#ecebe6;--muted:#9a988f;--card:#1d1d1b;--line:#2c2c29;--acc:#7fb69c}
+@media (prefers-color-scheme:dark){:root:not([data-theme=day]){--bg:#141413;--fg:#ecebe6;--muted:#9a988f;--card:#1d1d1b;--line:#2c2c29;--acc:#7fb69c}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);display:flex;justify-content:center}
+main{width:100%;max-width:420px;padding:48px 24px}h1{font-weight:500;font-size:20px;margin:0 0 32px;display:flex;justify-content:space-between;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px}
+.state{font-size:24px;font-weight:400}.muted{color:var(--muted);font-size:13px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}
+button{font:inherit;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:999px;padding:6px 16px;cursor:pointer}
+button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}#theme{border:0;padding:4px 8px;color:var(--muted)}
+</style></head><body><main>
+<h1>FindMichi <button id="theme" title="Day / night">◐</button></h1>
+<div class="card"><div class="state" id="state">…</div><div class="muted" id="detail"></div></div>
+<div class="card">
+<div class="row"><span>Tunnel</span><button id="conn">…</button></div>
+<div class="row"><span>Internet exit</span><button id="exit">…</button></div>
+<div class="row"><span>Kill switch</span><button id="ks">…</button></div>
+</div>
+<p class="muted" id="err"></p>
+</main>
+<script src="app.js"></script></body></html>

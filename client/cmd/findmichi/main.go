@@ -5,7 +5,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -13,22 +12,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 	"time"
 
-	"github.com/findmichi/findmichi/client/internal/engine"
 	"github.com/findmichi/findmichi/client/internal/netcfg"
-	"github.com/findmichi/findmichi/client/internal/tun"
 	"github.com/findmichi/findmichi/proto"
 )
 
@@ -61,17 +54,13 @@ func boolOr(p *bool, def bool) bool {
 	return *p
 }
 
-func stateDir() string {
-	if p := os.Getenv("FINDMICHI_STATE_DIR"); p != "" {
-		return p
-	}
-	return "/run/findmichi"
-}
-
 func saveConfig(c *Config) error {
 	b, _ := json.MarshalIndent(c, "", "  ") // #nosec G117 -- the key is written only to the 0600 config file
 	p := cfgPath()
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	if err := secureDir(filepath.Dir(p)); err != nil {
 		return err
 	}
 	tmp := p + ".tmp"
@@ -79,20 +68,6 @@ func saveConfig(c *Config) error {
 		return err
 	}
 	return os.Rename(tmp, p)
-}
-
-func cfgPath() string {
-	if p := os.Getenv("FINDMICHI_CONFIG"); p != "" {
-		return p
-	}
-	return "/etc/findmichi/config.json"
-}
-
-func sockPath() string {
-	if p := os.Getenv("FINDMICHI_SOCKET"); p != "" {
-		return p
-	}
-	return "/run/findmichi/findmichi.sock"
 }
 
 func usage() {
@@ -108,11 +83,18 @@ func usage() {
   findmichi lan on|off    keep the local network reachable while the exit is on
   findmichi cleanup [--all]
                           restore routing and DNS after a crash (--all also lifts the kill switch)
+  findmichi connect | disconnect
+                          resume or pause the tunnel without stopping the service
+  findmichi service install|uninstall
+                          register the background service (Windows, macOS)
   findmichi version`)
 	os.Exit(2)
 }
 
 func main() {
+	if runAsService() {
+		return
+	}
 	if len(os.Args) < 2 {
 		usage()
 	}
@@ -121,7 +103,7 @@ func main() {
 	case "pair":
 		err = pair(os.Args[2:])
 	case "up":
-		err = up()
+		err = up(nil)
 	case "down":
 		_, err = control("down")
 		if err == nil {
@@ -149,6 +131,10 @@ func main() {
 			err = nil
 			fmt.Println("network settings restored")
 		}
+	case "connect", "disconnect":
+		_, err = control(os.Args[1])
+	case "service":
+		err = serviceCmd(os.Args[2:])
 	case "version":
 		fmt.Println(version)
 	default:
@@ -166,7 +152,7 @@ func loadConfig() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("not paired yet (%s missing): run findmichi pair", p)
 	}
-	if fi.Mode().Perm()&0o077 != 0 {
+	if checkPerms && fi.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("%s must not be readable by others (chmod 600)", p)
 	}
 	b, err := os.ReadFile(p) // #nosec G304 -- operator-chosen path
@@ -260,141 +246,6 @@ func pair(args []string) error {
 	}
 	fmt.Printf("paired as %q with address %s; start with: findmichi up (or systemctl enable --now findmichi)\n", out.Name, out.IPv4)
 	return nil
-}
-
-func up() error {
-	c, err := loadConfig()
-	if err != nil {
-		return err
-	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	priv, err := base64.StdEncoding.DecodeString(c.PrivateKey)
-	if err != nil || len(priv) != 32 {
-		return errors.New("config: bad private key")
-	}
-	kp, err := proto.KeypairFromPrivate(priv)
-	if err != nil {
-		return err
-	}
-	spub, err := base64.StdEncoding.DecodeString(c.ServerKey)
-	if err != nil || len(spub) != 32 {
-		return errors.New("config: bad server key")
-	}
-	ifname := c.Interface
-	if ifname == "" {
-		ifname = "fm0"
-	}
-	// Resolve the server before anything is redirected into the tunnel.
-	md := &markedDialer{cache: map[string][]string{}}
-	for _, raw := range []string{c.WSURL, "udp://" + c.UDP} {
-		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
-			for i := 0; i < 30; i++ {
-				if md.Warm(u.Hostname()) == nil {
-					break
-				}
-				time.Sleep(time.Second)
-			}
-		}
-	}
-	ln, err := listenControl()
-	if err != nil {
-		return err
-	}
-	defer ln.Close()
-	nm := netcfg.NewManager(stateDir())
-	if nm.Pending() { // left over from a crash
-		_ = nm.Restore(false)
-	}
-	dev, err := tun.Open(ifname)
-	if err != nil {
-		return err
-	}
-	defer dev.Close()
-	e := engine.New(engine.Settings{Key: kp, ServerPub: spub, UDP: c.UDP, WSURL: c.WSURL, Mode: c.Transport, Dial: md.DialContext}, dev, log)
-	nt := &netState{cfg: c, nm: nm, ifname: ifname, log: log}
-	defer nt.restore()
-	// Fail closed from the start: the kill switch is up before the first packet.
-	nt.apply()
-	var applied string
-	e.OnConfig = func(cfg proto.Config) {
-		key := cfg.IPv4.String() + cfg.IPv6.String()
-		if key != applied {
-			if err := tun.Configure(ifname, cfg.MTU, cfg.IPv4, cfg.IPv6); err != nil {
-				log.Error("configure interface", "err", err)
-				return
-			}
-			applied = key
-			log.Info("interface configured", "if", ifname, "ipv4", cfg.IPv4.String(), "peers", len(cfg.Peers), "exit", cfg.Exit)
-		}
-		nt.setServer(cfg)
-	}
-	go serveControl(ln, e, nt)
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-	go func() { <-sig; e.Stop() }()
-	e.Run()
-	_ = os.Remove(sockPath())
-	return nil
-}
-
-func listenControl() (net.Listener, error) {
-	p := sockPath()
-	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-		return nil, err
-	}
-	if c, err := net.DialTimeout("unix", p, time.Second); err == nil {
-		_ = c.Close()
-		return nil, errors.New("another findmichi tunnel is already running")
-	}
-	_ = os.Remove(p)
-	old := syscall.Umask(0o177) // socket is root-only (0600)
-	ln, err := net.Listen("unix", p)
-	syscall.Umask(old)
-	return ln, err
-}
-
-func serveControl(ln net.Listener, e *engine.Engine, nt *netState) {
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		go func() {
-			defer c.Close()
-			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
-			line := make([]byte, 32)
-			n, _ := c.Read(line)
-			cmd := strings.TrimSpace(string(line[:n]))
-			switch cmd {
-			case "status":
-				_ = json.NewEncoder(c).Encode(statusOut{Status: e.Status(), Net: nt.info()})
-			case "exit on", "exit off", "killswitch on", "killswitch off", "lan on", "lan off":
-				f := strings.Fields(cmd)
-				if err := nt.set(f[0], f[1] == "on"); err != nil {
-					_ = json.NewEncoder(c).Encode(map[string]string{"error": err.Error()})
-					return
-				}
-				_ = json.NewEncoder(c).Encode(nt.info())
-			case "down":
-				_, _ = c.Write([]byte("{}\n"))
-				e.Stop()
-			}
-		}()
-	}
-}
-
-func control(cmd string) ([]byte, error) {
-	d := net.Dialer{Timeout: 3 * time.Second}
-	c, err := d.DialContext(context.Background(), "unix", sockPath())
-	if err != nil {
-		return nil, errors.New("tunnel is not running")
-	}
-	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
-	if _, err := c.Write([]byte(cmd + "\n")); err != nil {
-		return nil, err
-	}
-	return io.ReadAll(io.LimitReader(c, 1<<20))
 }
 
 func status(peers bool) error {

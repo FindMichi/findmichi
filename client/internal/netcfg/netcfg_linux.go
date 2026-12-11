@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package netcfg applies full-tunnel routing, DNS leak protection, IPv6 leak protection
-// and the kill switch on Linux, and restores the previous state afterwards (also after a
-// crash, from a state file).
-//
-// Routing follows the policy-routing approach: the client's own tunnel sockets carry a
+//go:build linux
+
+// Linux: routing follows the policy-routing approach: the client's own tunnel sockets carry a
 // firewall mark and keep using the main table (so the server endpoint never routes into
 // the tunnel); everything else uses a separate table whose default route is the tunnel.
 // "suppress_prefixlength 0" keeps more specific main-table routes (the local LAN).
@@ -18,47 +16,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
-
-// Mark is the firewall mark of the client's own transport sockets ("FM").
-const Mark = 0x464d
-
-// Table is the routing table used for full-tunnel routing.
-const Table = 17997
 
 const (
 	prioSuppress = 17996
 	prioTunnel   = 17997
 	nftTable     = "findmichi"
 )
-
-// Plan is the desired network state.
-type Plan struct {
-	If         string       // tunnel interface
-	Addr4      netip.Addr   // tunnel IPv4 address (anti-spoofing rule)
-	Exit       bool         // full tunnel active (server permits and user wants it)
-	V6         bool         // the tunnel carries IPv6 (else IPv6 is blocked while Exit)
-	DNS        []netip.Addr // tunnel resolvers
-	KillSwitch bool         // block traffic outside the tunnel
-	AllowLAN   bool         // keep the local network reachable
-}
-
-var ifRe = regexp.MustCompile(`^[a-z][a-z0-9]{0,14}$`)
-
-// Validate rejects values that must never reach a command line.
-func (p Plan) Validate() error {
-	if !ifRe.MatchString(p.If) {
-		return errors.New("netcfg: invalid interface name")
-	}
-	for _, d := range p.DNS {
-		if !d.IsValid() || d.Zone() != "" {
-			return errors.New("netcfg: invalid DNS address")
-		}
-	}
-	return nil
-}
 
 // Ruleset renders the nftables table for p (nil when nothing needs filtering).
 func Ruleset(p Plan) string {

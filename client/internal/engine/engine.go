@@ -349,6 +349,13 @@ func (e *Engine) tunLoop() {
 			time.Sleep(10 * time.Millisecond)
 			continue
 		}
+		select {
+		case <-e.done:
+			// Stopped (paused): the next engine on the same device takes over;
+			// this packet is dropped and the sender retransmits.
+			return
+		default:
+		}
 		if _, _, ok := proto.IPAddrs(buf[:n]); ok { // the server enforces source and ACL
 			e.sendFrame(append([]byte{proto.FrameIP}, buf[:n]...))
 		}

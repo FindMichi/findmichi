@@ -34,7 +34,7 @@ the open-source edition to push people towards a paid offering. Any commercial o
 | M1 | Server, panel, 2FA, ban ladder, pairing, extension proxy, installers | done |
 | M2 | Own protocol (Noise IK), Linux client, relay, ACL groups | done |
 | M3 | Internet exit for native clients, leak protection, kill switch | done |
-| M4 | Windows + macOS clients, tray, Zen UI | planned |
+| M4 | Windows + macOS clients, tray, Zen UI ([docs/CLIENTS.md](docs/CLIENTS.md)) | done (preview, unsigned) |
 | M5 | Hardening, independent review, public release | planned |
 
 ## Install

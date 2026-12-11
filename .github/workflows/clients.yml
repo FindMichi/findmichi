@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: Apache-2.0
+name: clients
+on:
+  push:
+    branches: [main]
+    tags: ["client-v*"]
+  pull_request:
+permissions:
+  contents: read
+env:
+  GO_VERSION: "1.27.5"
+  # Wintun 0.14.1 (Prebuilt Binaries License: redistributed unmodified, used only via wintun.h API)
+  WINTUN_URL: https://www.wintun.net/builds/wintun-0.14.1.zip
+  WINTUN_SHA256: 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+jobs:
+  cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "${{ env.GO_VERSION }}", cache-dependency-path: client/go.sum }
+      - name: vet (linux, windows, darwin)
+        working-directory: client
+        run: |
+          for os in linux windows darwin; do GOOS=$os CGO_ENABLED=0 go vet $(GOOS=$os go list ./... | grep -v 'findmichi-tray' ) ; done
+          GOOS=windows go vet ./cmd/findmichi-tray
+      - name: gosec (windows, darwin)
+        working-directory: client
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          GOOS=windows "$(go env GOPATH)/bin/gosec" -quiet ./...
+          GOOS=darwin "$(go env GOPATH)/bin/gosec" -quiet -exclude-dir=cmd/findmichi-tray ./...
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "${{ env.GO_VERSION }}", cache-dependency-path: client/go.sum }
+      - name: unit tests
+        working-directory: client
+        run: go test -count=1 ./...
+      - name: build
+        shell: bash
+        run: |
+          V=${GITHUB_REF_NAME//\//-}
+          mkdir -p dist/pkg
+          for a in amd64 arm64; do
+            (cd client && GOARCH=$a CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$V" -o ../dist/$a/findmichi.exe ./cmd/findmichi)
+            (cd client && GOARCH=$a CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../dist/$a/findmichi-tray.exe ./cmd/findmichi-tray)
+          done
+          (cd server && CGO_ENABLED=0 go build -o ../dist/fms.exe ./cmd/findmichi-server)
+          curl -sfLo wintun.zip "$WINTUN_URL"
+          echo "$WINTUN_SHA256  wintun.zip" | sha256sum -c -
+          unzip -q wintun.zip
+          for a in amd64 arm64; do
+            cp wintun/bin/$a/wintun.dll dist/$a/
+            cp wintun/LICENSE.txt dist/$a/LICENSE-wintun.txt
+            cp client/LICENSE dist/$a/LICENSE.txt
+            cp client/packaging/windows/*.ps1 dist/$a/
+            cp docs/CLIENTS.md dist/$a/README.md
+            (cd dist/$a && 7z a -bso0 ../pkg/findmichi-windows-$a.zip .)
+          done
+      - name: connect test (real tunnel to a local test server)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $d = "$env:RUNNER_TEMP\fmdata"; New-Item -ItemType Directory -Force $d | Out-Null
+          $env:FM_PUBLIC_URL='http://localhost:8080'; $env:FM_DATA_DIR=$d; $env:FM_UDP_LISTEN='off'
+          $env:FM_LISTEN_PROXY='127.0.0.1:3128'; $env:FM_DNS_UPSTREAM='8.8.8.8:53'
+          $srv = Start-Process -PassThru -NoNewWindow -FilePath dist\fms.exe -RedirectStandardOutput "$env:RUNNER_TEMP\srv.out" -RedirectStandardError "$env:RUNNER_TEMP\srv.log"
+          Start-Sleep 3
+          $code = python scripts/ci/pair.py http://localhost:8080 $d ci-win
+          $env:FINDMICHI_ALLOW_HTTP='1'
+          dist\amd64\findmichi.exe pair http://localhost:8080 $code
+          dist\amd64\findmichi.exe exit off
+          dist\amd64\findmichi.exe service install
+          Start-Sleep 8
+          dist\amd64\findmichi.exe status
+          $s = dist\amd64\findmichi.exe status | Out-String
+          if ($s -notmatch 'state:\s+connected') { Get-Content "$env:RUNNER_TEMP\srv.out" | Select-String -NotMatch 'setup' | Select-Object -Last 20; throw 'not connected' }
+          Get-NetIPAddress -InterfaceAlias findmichi -AddressFamily IPv4 | Format-Table IPAddress, PrefixLength
+          if (-not (Test-Connection 10.88.0.1 -Count 3 -Quiet)) { throw 'gateway ping through the tunnel failed' }
+          $r = Resolve-DnsName -Name example.com -Server 10.88.0.1 -Type A -DnsOnly
+          if (-not $r) { throw 'tunnel DNS failed' }
+          Write-Host 'PASS connect, gateway ping, tunnel DNS'
+          # tray control path as the service sees it
+          dist\amd64\findmichi.exe disconnect; Start-Sleep 2
+          if ((dist\amd64\findmichi.exe status | Out-String) -notmatch 'disconnected') { throw 'disconnect failed' }
+          dist\amd64\findmichi.exe connect; Start-Sleep 6
+          if ((dist\amd64\findmichi.exe status | Out-String) -notmatch 'state:\s+connected') { throw 'reconnect failed' }
+          Write-Host 'PASS disconnect / connect'
+          # full tunnel for a few seconds: routes, DNS and WFP filters are applied ...
+          $before = (Get-NetRoute -AddressFamily IPv4 | Measure-Object).Count
+          dist\amd64\findmichi.exe exit on; Start-Sleep 3
+          $split = Get-NetRoute -InterfaceAlias findmichi -DestinationPrefix 0.0.0.0/1 -ErrorAction SilentlyContinue
+          $dns = (Get-DnsClientServerAddress -InterfaceAlias findmichi -AddressFamily IPv4).ServerAddresses
+          $wfp = (netsh wfp show filters file=- 2>$null | Select-String -SimpleMatch 'WireGuard' | Measure-Object).Count
+          # ... and removed again when the exit is turned off.
+          dist\amd64\findmichi.exe exit off; Start-Sleep 3
+          $after = Get-NetRoute -InterfaceAlias findmichi -DestinationPrefix 0.0.0.0/1 -ErrorAction SilentlyContinue
+          Write-Host "split route on: $([bool]$split) dns: $dns filters: $wfp split route after off: $([bool]$after)"
+          if (-not $split -or $after -or ($dns -notcontains '10.88.0.1')) { throw 'full-tunnel apply/restore failed' }
+          Write-Host 'PASS full-tunnel apply / restore'
+          dist\amd64\findmichi.exe service uninstall
+          Start-Sleep 3
+          if (Get-NetAdapter -Name findmichi -ErrorAction SilentlyContinue) { throw 'adapter left behind' }
+          $routes = (Get-NetRoute -AddressFamily IPv4 | Measure-Object).Count
+          Write-Host "routes before: $before after uninstall: $routes"
+          Invoke-WebRequest -UseBasicParsing https://github.com -TimeoutSec 20 | Out-Null
+          Write-Host 'PASS cleanup (adapter removed, network works)'
+          Stop-Process -Id $srv.Id
+      - name: checksums
+        shell: bash
+        run: cd dist/pkg && sha256sum *.zip > SHA256SUMS-windows.txt && cat SHA256SUMS-windows.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: findmichi-windows, path: dist/pkg/ }
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "${{ env.GO_VERSION }}", cache-dependency-path: client/go.sum }
+      - name: unit tests
+        working-directory: client
+        run: go test -count=1 ./...
+      - name: build (universal)
+        run: |
+          V=${GITHUB_REF_NAME//\//-}
+          mkdir -p dist/root/usr/local/bin "dist/root/Applications/FindMichi.app/Contents/MacOS" "dist/root/Applications/FindMichi.app/Contents/Resources" dist/pkg
+          cd client
+          for a in amd64 arm64; do
+            GOARCH=$a CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$V" -o ../dist/findmichi-$a ./cmd/findmichi
+            GOARCH=$a CGO_ENABLED=1 go build -trimpath -ldflags "-s -w" -o ../dist/tray-$a ./cmd/findmichi-tray
+          done
+          cd ..
+          lipo -create -output dist/root/usr/local/bin/findmichi dist/findmichi-amd64 dist/findmichi-arm64
+          lipo -create -output dist/root/Applications/FindMichi.app/Contents/MacOS/findmichi-tray dist/tray-amd64 dist/tray-arm64
+          cp client/packaging/macos/Info.plist dist/root/Applications/FindMichi.app/Contents/
+          mkdir -p icon.iconset && for s in 16 32 128 256; do sips -z $s $s client/cmd/findmichi-tray/icons/mark.png --out icon.iconset/icon_${s}x${s}.png >/dev/null; done
+          iconutil -c icns icon.iconset -o dist/root/Applications/FindMichi.app/Contents/Resources/FindMichi.icns || true
+          (cd server && CGO_ENABLED=0 go build -o ../dist/fms ./cmd/findmichi-server)
+          mkdir -p dist/scripts && cp client/packaging/macos/postinstall dist/scripts/
+          pkgbuild --root dist/root --scripts dist/scripts --identifier com.findmichi.client --version 0.4.0 --install-location / dist/pkg/findmichi-macos-universal.pkg
+          file dist/root/usr/local/bin/findmichi dist/root/Applications/FindMichi.app/Contents/MacOS/findmichi-tray
+      - name: connect test (real tunnel to a local test server)
+        run: |
+          set -e
+          D=$RUNNER_TEMP/fmdata; mkdir -p $D
+          FM_PUBLIC_URL=http://localhost:8080 FM_DATA_DIR=$D FM_UDP_LISTEN=off FM_LISTEN_PROXY=127.0.0.1:3128 FM_DNS_UPSTREAM=8.8.8.8:53 dist/fms >$RUNNER_TEMP/srv.out 2>&1 &
+          sleep 3
+          CODE=$(python3 scripts/ci/pair.py http://localhost:8080 $D ci-mac)
+          B=dist/root/usr/local/bin/findmichi
+          sudo FINDMICHI_ALLOW_HTTP=1 $B pair http://localhost:8080 $CODE
+          sudo $B exit off
+          snap(){ netstat -rn -f inet | grep -v utun | awk '{print $1,$2,$4}' | sort; sudo pfctl -a com.apple/250.FindMichi -sr 2>/dev/null; networksetup -getdnsservers Ethernet 2>/dev/null; }
+          snap > before.txt
+          sudo $B up 2>$RUNNER_TEMP/client.log &
+          sleep 8
+          sudo $B status | tee st.txt
+          grep -q 'state:     connected' st.txt
+          IF=$(ifconfig -l | tr ' ' '\n' | grep utun | while read i; do ifconfig $i | grep -q 'inet 10.88.' && echo $i; done)
+          echo "tunnel interface $IF"
+          ping -c 3 10.88.0.1
+          dig +short +time=3 @10.88.0.1 example.com A | grep -E '^[0-9.]+$'
+          echo 'PASS connect, gateway ping, tunnel DNS'
+          sudo $B disconnect; sleep 2; sudo $B status | grep -q disconnected
+          sudo $B connect; sleep 6; sudo $B status | grep -q 'state:     connected'
+          echo 'PASS disconnect / connect'
+          sudo $B exit on; sleep 3
+          netstat -rn -f inet | grep -E "^(0/1|128.0/1)" | tee r.txt; grep -q "$IF" r.txt
+          sudo pfctl -a com.apple/250.FindMichi -sr | tee pf.txt; grep -q 'block return out quick all' pf.txt
+          scutil --dns | grep -m3 nameserver || true
+          sudo $B exit off; sleep 2
+          ! netstat -rn -f inet | grep -qE "^(0/1|128.0/1)"
+          echo 'PASS full-tunnel apply / restore (routes, pf, DNS)'
+          # crash: pf keeps blocking, cleanup restores
+          sudo $B exit on; sleep 3
+          sudo pkill -9 -f "$B up"; sleep 1
+          sudo $B cleanup --all
+          snap > after.txt
+          diff before.txt after.txt && echo 'PASS crash cleanup restores routes, pf and DNS'
+          curl -sf -m 20 -o /dev/null https://github.com && echo 'PASS network works after cleanup'
+      - name: checksums
+        run: cd dist/pkg && shasum -a 256 *.pkg > SHA256SUMS-macos.txt && cat SHA256SUMS-macos.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: findmichi-macos, path: dist/pkg/ }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/client-v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: publish (unsigned builds, SHA-256 checksums)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cd out && cat SHA256SUMS-*.txt > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --prerelease --title "$GITHUB_REF_NAME" \
+            --notes "Unsigned preview builds. Verify with SHA256SUMS.txt; see docs/CLIENTS.md for the SmartScreen and Gatekeeper warnings." *

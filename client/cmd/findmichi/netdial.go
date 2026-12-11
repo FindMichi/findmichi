@@ -6,16 +6,12 @@ import (
 	"errors"
 	"net"
 	"sync"
-	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
-
-	"github.com/findmichi/findmichi/client/internal/netcfg"
 )
 
-// markedDialer dials the server with sockets carrying netcfg.Mark, so tunnel traffic
-// itself never enters the tunnel routes and passes the kill switch. Server names are
+// markedDialer dials the server. On Linux its sockets carry netcfg.Mark, so tunnel
+// traffic itself never enters the tunnel routes and passes the kill switch; macOS and
+// Windows use host routes and firewall exceptions for the cached server addresses. Server names are
 // resolved before the tunnel changes DNS and the addresses are cached.
 type markedDialer struct {
 	mu    sync.Mutex
@@ -59,15 +55,7 @@ func (m *markedDialer) DialContext(ctx context.Context, network, addr string) (n
 	if err != nil {
 		return nil, err
 	}
-	d := net.Dialer{Timeout: 15 * time.Second, Control: func(_, _ string, c syscall.RawConn) error {
-		var serr error
-		if err := c.Control(func(fd uintptr) {
-			serr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, netcfg.Mark) // #nosec G115 -- fd from the runtime
-		}); err != nil {
-			return err
-		}
-		return serr
-	}}
+	d := net.Dialer{Timeout: 15 * time.Second, Control: markControl}
 	var last error
 	for _, ip := range ips {
 		c, err := d.DialContext(ctx, network, net.JoinHostPort(ip, port))
