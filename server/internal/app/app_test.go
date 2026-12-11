@@ -356,3 +356,16 @@ func TestEgressPolicy(t *testing.T) {
 		t.Error("blocked port allowed")
 	}
 }
+
+func TestProxyHTTP2PlainRequest(t *testing.T) {
+	e := newEnv(t)
+	e.a.reg.put(99, "h2", "duser", auth.HashToken("dsecret"), true)
+	r := httptest.NewRequest("GET", "/", nil)
+	r.ProtoMajor, r.Proto, r.Host = 2, "HTTP/2.0", CheckHost
+	r.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("duser:dsecret")))
+	w := httptest.NewRecorder()
+	e.a.ProxyHandler().ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("h2 plain request: %d %s", w.Code, w.Body.String())
+	}
+}

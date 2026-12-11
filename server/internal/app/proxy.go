@@ -145,6 +145,13 @@ func (a *App) ProxyHandler() http.Handler {
 			return
 		}
 		d.lastSeen.Store(time.Now().Unix())
+		if r.Method != http.MethodConnect && r.ProtoMajor == 2 && !r.URL.IsAbs() {
+			// HTTP/2 proxies receive plain-http requests as :scheme/:authority/:path, so the
+			// absolute URL has to be rebuilt (https always arrives as CONNECT).
+			u := *r.URL
+			u.Scheme, u.Host = "http", r.Host
+			r.URL = &u
+		}
 		if r.Method != http.MethodConnect && r.URL.Hostname() == CheckHost {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
